@@ -1,5 +1,8 @@
-{ inputs, ... }: {
-  perSystem = { system, ... }: {
-    packages.nvim = inputs.shmulvim.packages.${system}.default;
+{ inputs, config, ... }: {
+  perSystem = { system, lib, ... }: {
+    packages.nvim = import ./_standalone.nix {
+      inherit inputs lib system;
+      actions = config.flake.hyprmux.actions;
+    };
   };
 }
