@@ -1,13 +1,6 @@
 { ... }: {
   flake.hyprmux.homeModules.core = { lib, ... }: {
-    options.programs.hyprmux = {
-      enable = lib.mkEnableOption "hyprmux keymap";
-      tmux.inject = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Append the rendered tmux focus fragment via programs.tshmux.extraConfig";
-      };
-    };
+    options.programs.hyprmux.enable = lib.mkEnableOption "hyprmux keymap";
   };
 
   flake.hyprmux.nixosModules.core = { lib, ... }: {
