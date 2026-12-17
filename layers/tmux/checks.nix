@@ -1,0 +1,41 @@
+# tmux checks on the standalone conf: focus block once at the original position,
+# and 8 Alt+hjkl binds visible to a live tmux server.
+{ config, ... }:
+let
+  actions = config.flake.hyprmux.actions;
+in
+{
+  perSystem = { pkgs, lib, self', ... }:
+    let
+      conf = self'.packages.tmux.passthru.conf;
+      block = pkgs.writeText "focus-block" (import ./_render.nix { inherit lib actions; });
+    in
+    {
+      checks.tmux-focus-once = pkgs.runCommand "tmux-focus-once" { } ''
+        n=$(grep -c '^# Alt-h/j/k/l = pane focus' ${conf})
+        [ "$n" = 1 ] || { echo "marker count $n != 1" >&2; exit 1; }
+        start=$(grep -n '^# Alt-h/j/k/l = pane focus' ${conf} | cut -d: -f1)
+        len=$(wc -l < ${block})
+        sed -n "$start,$((start + len - 1))p" ${conf} | diff - ${block} \
+          || { echo "block differs from renderer output" >&2; exit 1; }
+        # order: M-L window bind < block < 'bind -n M--'
+        wl=$(grep -n '^bind -n M-L select-window' ${conf} | cut -d: -f1)
+        sp=$(grep -n '^bind -n M-- split-window' ${conf} | cut -d: -f1)
+        [ "$wl" -lt "$start" ] && [ "$((start + len - 1))" -lt "$sp" ] \
+          || { echo "block out of position" >&2; exit 1; }
+        echo ok > $out
+      '';
+
+      checks.tmux-listkeys = pkgs.runCommand "tmux-listkeys" { nativeBuildInputs = [ pkgs.tmux ]; } ''
+        export HOME=$TMPDIR TMUX_TMPDIR=$TMPDIR
+        # The real conf run-shells the (dead) plugin loader; strip run-shell lines
+        # into a temp copy used only for key listing.
+        grep -v '^run-shell' ${conf} > $TMPDIR/keys.conf
+        tmux -L t -f $TMPDIR/keys.conf new-session -d -x 80 -y 24
+        n=$( { tmux -L t list-keys -T root; tmux -L t list-keys -T copy-mode-vi; } | grep -c ' M-[hjkl] ')
+        tmux -L t kill-server || true
+        [ "$n" = 8 ] || { echo "expected 8 M-[hjkl] binds, got $n" >&2; exit 1; }
+        echo ok > $out
+      '';
+    };
+}
