@@ -14,20 +14,12 @@ before the first public release.
 
 Run all gates with `nix flake check` (new files must be `git add`ed first: nix only sees tracked files).
 
-## Phase 1 status and deviations
+## Status
 
-- **tmux injection ordering deviation.** The rendered focus fragment is injected through
-  `programs.tshmux.extraConfig`, which lands AFTER plugin load and the "Home Manager overrides"
-  section. The original Alt-h/j/k/l block still precedes it in the base tmux.conf (it lives in the
-  pinned tshmux) until Phase 2 removes it, so the generated conf contains the block twice.
-  Rebinding the same key to the same command is idempotent; equivalence is verified by the
-  `tmux-listkeys-equivalent` flake check.
-- **nvim is not wired in Phase 1 (D-C).** shmulvim's HM module hard-codes its nvf module list; the
-  nvim renderer is proven equal to the shmulvim source (flake check) and `layers/nvim/module.nix`
-  is an inert placeholder until Phase 2.
-- **`programs.hyprmux.tmux.inject`** (default `true`, D-B): set to `false` to skip the tmux injection.
-- Modules never import the tshmux/shmulvim HM modules (D-E); they rely on the host (spine) providing
-  `programs.tshmux`.
+- The flake is self-contained: the old `shmulvim`/`tshmux` inputs were removed in Phase 2 and all
+  gates run from fixtures (`tests/fixtures`, regenerated with `scripts/gen-golden.sh`).
+- nvim and tmux are wired through the migrated builders and the `programs.hyprmux.{nvim,tmux}` modules;
+  there is no tmux fragment injection any more (the focus block is rendered once).
 
 ## REPO-04: hosts consumes hyprmux (without modifying hosts)
 
@@ -43,7 +35,7 @@ Result:
 
 - `eval`: **baseline toplevel drvPath == `enable = false` drvPath** (identical store path, so no
   behaviour change when disabled); `enable = true` differs and its generated `.tmux.conf` contains the
-  fragment twice (original + injected) versus once for `off`. The hosts `git status --porcelain` is
+  focus fragment once (historical note: Phase 1 injected it twice). The hosts `git status --porcelain` is
   identical before and after.
 - `build`: `nixos-rebuild build --flake path:<scratch>#{off,on} --no-link` (no sudo; fallback
   `nix build ...toplevel --no-link`); see the exit codes recorded in the plan SUMMARY.

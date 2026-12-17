@@ -18,13 +18,10 @@ SHMULVIM_REV=10eaed618be7477bc0c62cf1166207d36a2522c4
 TSHMUX_REV=a6f64525410f78eb1d221e76686c471c8c277eca
 SYS=x86_64-linux
 
-# Precondition (write mode only): old-vs-new store-path gates must pass before freezing.
+# Precondition (write mode only): the old-vs-new store-path gates (compare-*.sh) were run during the
+# migration (plans 02-02..05, evidence in their SUMMARYs) and removed in 02-08; the fixtures are frozen.
 old_gate() {
-  bash scripts/compare-nvim.sh standalone \
-    && bash scripts/compare-nvim.sh hm \
-    && bash scripts/compare-tmux.sh standalone \
-    && bash scripts/compare-tmux.sh hm \
-    || { echo "FAIL: store-path gate must pass before freezing" >&2; exit 1; }
+  echo "note: compare-*.sh store-path gates were retired in 02-08; relying on frozen fixtures" >&2
 }
 
 write_variants() {
