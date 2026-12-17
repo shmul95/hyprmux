@@ -19,7 +19,7 @@ in
     {
       options.programs.hyprmux.tmux = import ./_options.nix { inherit lib config; };
 
-      config = lib.mkIf cfg.enable {
+      config = lib.mkIf config.programs.hyprmux.internal.enabled.tmux {
         home.file.".tmux.conf".source = hm.conf;
         home.packages = hm.packages;
         assertions = [

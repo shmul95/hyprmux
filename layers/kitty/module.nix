@@ -8,7 +8,7 @@ in
   flake.hyprmux.homeModules.kitty = { config, lib, ... }:
     let cfg = config.programs.hyprmux; in
     {
-      config = lib.mkIf (cfg.enable && config.programs.kitty.enable) {
+      config = lib.mkIf (cfg.internal.enabled.kitty && config.programs.kitty.enable) {
         programs.kitty = {
           settings = lib.mapAttrs (_: lib.mkDefault) r.settings;
           keybindings = lib.mapAttrs (_: lib.mkDefault) r.keybindings;

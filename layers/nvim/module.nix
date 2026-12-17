@@ -20,7 +20,7 @@ in
     {
       options.programs.hyprmux.nvim = import ./_options.nix { inherit lib config; };
 
-      config = lib.mkIf cfg.enable {
+      config = lib.mkIf config.programs.hyprmux.internal.enabled.nvim {
         programs.hyprmux.nvim.finalPackage =
           (inputs.nvf.lib.neovimConfiguration { pkgs = nvfPkgs; inherit modules; }).neovim;
         home.packages = lib.mkIf cfg.installPackage [ cfg.finalPackage ];
