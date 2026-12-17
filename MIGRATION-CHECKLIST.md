@@ -51,3 +51,14 @@ Pinned sources: shmulvim `10eaed6`, tshmux `a6f6452`.
 - `nix flake check` in hyprmux is green.
 - hosts: `nixos-rebuild build` succeeds, then `test`, then `switch`.
 - `scripts/guard.sh check` shows no unexpected foreign changes before and after.
+
+## Status (2026-12-17)
+
+- Evidence against the real hosts configuration (scratch flake, hosts untouched): with hyprmux nvim/tmux
+  enabled (options mirrored explicitly, extraConfig bridged from djinn and vigil, old tshmux disabled,
+  shmulvim installPackage off), the `.tmux.conf` outPath and the `nvf-with-helpers` outPath equal the
+  baseline values; `programs.hyprmux.enable = false` leaves the toplevel drvPath equal to baseline.
+- `scripts/repo04-hosts-check.sh eval` exit 0; `scripts/repo04-hosts-check.sh build` exit 0
+  (`nixos-rebuild build --no-link` for both `off` and `on`).
+- NOT EXECUTED: no step of this checklist was run. No hosts/spine/zshmul/djinn.nvim/vigil change, no
+  archive or removal of the old repos, no switch/test, no push.

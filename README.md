@@ -4,49 +4,87 @@ One keymap table rendered into stacked layers (nvim < tmux < Hyprland, plus kitt
 same Alt keys move and create things at every layer. "hyprmux" is a temporary name; rename
 before the first public release.
 
+## Status
+
+Phase 2 (content migration) is done in this repo: the shmulvim and tshmux content now lives in
+`layers/nvim` and `layers/tmux`, and the old `shmulvim`/`tshmux` flake inputs are removed. The flake
+is self-contained; all gates run from fixtures. **hosts was NOT modified**: switching hosts/spine/zshmul
+over and archiving the old repos is a manual, post-UAT step described in `MIGRATION-CHECKLIST.md`
+(written, NOT EXECUTED).
+
 ## Layout
 
 - `keys/` : the keymap table (`actions.nix`) and level ownership (`ownership.nix`).
-- `layers/` : per-layer renderers and modules (`tmux`, `nvim`, `kitty`, `core`), plus `checks.nix`
-  (byte-identity gates) and `packages.nix` (standalone packages).
-- `scripts/` : `drift-kitty.sh` (fixture vs live hosts kitty.nix), `repo04-hosts-check.sh` (REPO-04).
+- `layers/core` : master `programs.hyprmux.enable` option.
+- `layers/nvim` : nvf-based Neovim builder, standalone package and HM module (`programs.hyprmux.nvim.*`), Lua helpers.
+- `layers/tmux` : tmux conf renderer, standalone package and HM module (`programs.hyprmux.tmux.*`).
+- `layers/kitty` : kitty config renderer.
+- `layers/checks.nix`, `layers/golden-checks.nix`, `layers/*/checks.nix` : the gates.
+- `tests/fixtures` : frozen golden outputs (nvim lua, tmux conf, clipboard scripts, kitty.nix, pinned revs).
+- `scripts/` : `gen-golden.sh`, `guard.sh`, `drift-kitty.sh`, `repo04-hosts-check.sh`.
 - `_flake/registry.nix` : module registry (`nixosModules.default`, `homeManagerModules.default`).
 
-Run all gates with `nix flake check` (new files must be `git add`ed first: nix only sees tracked files).
+Each tool has two builders (standalone package vs Home Manager module); their outputs differ by design.
 
-## Status
+## Gates
 
-- The flake is self-contained: the old `shmulvim`/`tshmux` inputs were removed in Phase 2 and all
-  gates run from fixtures (`tests/fixtures`, regenerated with `scripts/gen-golden.sh`).
-- nvim and tmux are wired through the migrated builders and the `programs.hyprmux.{nvim,tmux}` modules;
-  there is no tmux fragment injection any more (the focus block is rendered once).
+`nix flake check` runs: golden (nvim/tmux vs fixtures), pins, clipboard-scripts, insert-maps, focus-once,
+listkeys, kitty (and a positive control). New files must be `git add`ed first: nix only sees tracked files.
+
+## Fixture workflow
+
+- `scripts/gen-golden.sh --verify` checks that the fixtures still match what the builders produce.
+- `scripts/gen-golden.sh --accept` rewrites the fixtures: only after a reviewed nixpkgs/nvf bump, and
+  review the fixture diff before committing.
+
+## Options and the extraConfig bridge
+
+Namespaces: `programs.hyprmux.enable` (master) and `programs.hyprmux.{nvim,tmux}.*`, mirroring
+`programs.shmulvim.*` and `programs.tshmux.*` option for option. `nvim.installPackage` defaults to false,
+`tmux.installPackage` to true (as in the old modules).
+
+djinn (nvim) and vigil (tmux) still inject through `programs.shmulvim.extraConfig` and
+`programs.tshmux.extraConfig`. When those options exist in the evaluation, `bridgeLegacyExtraConfig`
+(default true) appends them to `programs.hyprmux.{nvim,tmux}.extraConfig`, so nothing has to change in
+djinn or vigil. Transition config (what hosts needs):
+
+```nix
+programs.hyprmux = { enable = true; nvim = { /* mirrored options */ installPackage = true; }; tmux = { /* mirrored */ }; };
+programs.tshmux.enable = lib.mkForce false;           # avoids ~/.tmux.conf and bin/tmux collision
+programs.shmulvim.installPackage = lib.mkForce false; # keep enable = true so djinn still injects
+```
+
+Assertions fire if both old and new would install the same thing.
 
 ## REPO-04: hosts consumes hyprmux (without modifying hosts)
 
 `scripts/repo04-hosts-check.sh eval|build` creates a scratch flake in
-`${HYPRMUX_SCRATCH:-/tmp/claude-1000/s/415415879899/scratchpad}/hosts-check` that takes `hosts` and
-`hyprmux` via `path:` inputs (`hyprmux.inputs.nixpkgs.follows = "hosts/nixpkgs"`) and defines three
-configurations: `baseline` (= `hosts.nixosConfigurations.nixos`), and `off` / `on`
-(`extendModules` adding `hyprmux.nixosModules.default` plus
-`home-manager.users.shmul95.imports = [ hyprmux.homeManagerModules.default ]` with
-`programs.hyprmux.enable` false / true).
+`${HYPRMUX_SCRATCH}/hosts-check` that takes `hosts` and `hyprmux` via `path:` inputs
+(`hyprmux.inputs.nixpkgs.follows = "hosts/nixpkgs"`) and defines `baseline`
+(= `hosts.nixosConfigurations.nixos`), `off` (`programs.hyprmux.enable = false`) and `on` (hyprmux
+nvim/tmux enabled with every option explicitly mirrored from shmulvim/tshmux, extraConfig NOT copied,
+old tshmux disabled, shmulvim installPackage off). It refreshes the scratch lock for hyprmux on every run.
 
-Result:
+Result (2026-12-17):
 
-- `eval`: **baseline toplevel drvPath == `enable = false` drvPath** (identical store path, so no
-  behaviour change when disabled); `enable = true` differs and its generated `.tmux.conf` contains the
-  focus fragment once (historical note: Phase 1 injected it twice). The hosts `git status --porcelain` is
-  identical before and after.
+- `eval`: baseline toplevel drvPath == `off` drvPath; `.tmux.conf` outPath and the `nvf-with-helpers`
+  package outPath of `on` are **identical** to baseline (so the bridged djinn and vigil extraConfig
+  reproduce the current output byte for byte); `guard.sh check` shows hosts, spine, zshmul, djinn.nvim,
+  vigil unchanged.
 - `build`: `nixos-rebuild build --flake path:<scratch>#{off,on} --no-link` (no sudo; fallback
-  `nix build ...toplevel --no-link`); see the exit codes recorded in the plan SUMMARY.
+  `nix build ...toplevel --no-link`) succeeded; see the plan SUMMARY.
 
 Only `build --no-link` is ever used: never `switch`/`test`, never sudo.
 
-## Post-UAT hosts wiring checklist (hosts was NOT modified in this phase)
+## Known bug-for-bug items (kept from the old repos)
 
-1. Add `hyprmux` to `hosts/flake.nix` inputs (with `inputs.nixpkgs.follows = "nixpkgs"`).
-2. In the NixOS host config import `inputs.hyprmux.nixosModules.default`.
-3. In `home-manager.users.<user>.imports` add `inputs.hyprmux.homeManagerModules.default`.
-4. Set `programs.hyprmux.enable = true;` (HM level).
-5. Build first (`nixos-rebuild build`), then the user runs `nixos-rebuild test` and the real switch
-   (needs sudo; not done by agents). Do not push hosts without confirmation.
+- Standalone tmux plugin loader is dead (runs non-existent `tmuxPlugin*.tmux` entry files; the HM variant is correct).
+- Stale comment inside the tmux focus block (mentions `at_edge = stop` in shmulvim).
+- smart-splits loads lazily under nvf; it must load at startup for `@pane-is-vim`.
+
+## Migration of the live setup
+
+See `MIGRATION-CHECKLIST.md` (manual; not executed by the migration phase). Hosts wiring in short:
+add the `hyprmux` input (`inputs.nixpkgs.follows = "nixpkgs"`), import `nixosModules.default` and
+`homeManagerModules.default`, set `programs.hyprmux.*` as above, run `nixos-rebuild build`, then
+`test` and `switch` yourself (sudo). Do not push hosts without confirmation.
