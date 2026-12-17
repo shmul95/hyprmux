@@ -15,6 +15,12 @@
     description = "The keymap table (pure data), rendered per layer.";
   };
 
+  options.flake.hyprmux.lib = lib.mkOption {
+    type = lib.types.lazyAttrsOf lib.types.raw;
+    default = { };
+    description = "Pure helper functions (ownership, conflicts, cheat-sheet).";
+  };
+
   config.flake.homeManagerModules.default = {
     imports = lib.attrValues config.flake.hyprmux.homeModules;
   };
