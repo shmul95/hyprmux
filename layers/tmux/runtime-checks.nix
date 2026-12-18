@@ -1,0 +1,73 @@
+# tmux structural renderer checks (03-03). Expected strings are written out
+# literally from the plan contract; they are NOT derived from the renderer.
+# tmux-structural-render: pure render + standalone conflict gate (TABLE-05) +
+# standalone/default derivation identity. The runtime test lives in
+# scripts/layer-runtime-tmux.sh and is run by tmux-structural-runtime (or
+# manually when the Nix sandbox has no usable pty).
+{ self, inputs, config, ... }:
+{
+  perSystem = { pkgs, lib, system, self', ... }:
+    let
+      own = config.flake.hyprmux.lib;
+      real = config.flake.hyprmux.actions;
+      fx = import ../../tests/fixtures/actions-test.nix { };
+      fixtures = removeAttrs fx [ "clash" ];
+
+      enabledOwner = { nvim = true; tmux = true; kitty = true; hyprland = false; };
+      enabledGuarded = enabledOwner // { hyprland = true; };
+      enabledTmuxOff = enabledOwner // { tmux = false; };
+      enabledAllOn = { nvim = true; tmux = true; kitty = true; hyprland = true; };
+
+      render = e: a: import ./_structural.nix { inherit lib own; enabled = e; actions = a; };
+
+      gotOwner = render enabledOwner (real // fixtures);
+      gotGuarded = render enabledGuarded (real // fixtures);
+      gotTmuxOff = render enabledTmuxOff (real // fixtures);
+      gotDefault = render own.defaultLayers real;
+      gotAllOn = render enabledAllOn real;
+
+      # --- literal expectations (plan 03-03 behavior list; marker fixed) ---
+      wantOwner = ''
+        # hyprmux structural binds (generated)
+        bind -n M-F9 run-shell "echo hit >> /tmp/hyprmux-fixture-marker"
+      '';
+      wantGuarded = ''
+        # hyprmux structural binds (generated)
+        set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
+        bind -n M-F9 if-shell -b '[ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]' { run-shell "echo hit >> /tmp/hyprmux-fixture-marker" }
+      '';
+
+      # --- standalone: TABLE-05 throw on clash, identity on default ---
+      stdArgs = {
+        inherit inputs lib own;
+        pkgs = inputs.nixpkgs.legacyPackages.${system};
+      };
+      clashThrow = builtins.tryEval
+        (toString (import ./_standalone.nix (stdArgs // { actions = fx.clash; })).passthru.conf);
+      standaloneDefaultEquals =
+        toString (import ./_standalone.nix (stdArgs // { actions = real; })).passthru.conf
+        == toString self'.packages.tmux.passthru.conf;
+
+      w = pkgs.writeText;
+    in
+    {
+      checks = lib.optionalAttrs (system == "x86_64-linux") {
+        tmux-structural-render = pkgs.runCommand "tmux-structural-render"
+          { nativeBuildInputs = [ pkgs.diffutils ]; } ''
+          diff -u ${w "tsr-want-owner" wantOwner} ${w "tsr-got-owner" gotOwner}
+          diff -u ${w "tsr-want-guarded" wantGuarded} ${w "tsr-got-guarded" gotGuarded}
+          [ ! -s ${w "tsr-got-off" gotTmuxOff} ] || { echo "tmux-off render is not empty" >&2; exit 1; }
+          [ ! -s ${w "tsr-got-default" gotDefault} ] || { echo "default-table render is not empty" >&2; exit 1; }
+          [ ! -s ${w "tsr-got-allon" gotAllOn} ] || { echo "all-on default-table render is not empty" >&2; exit 1; }
+          [ "${lib.boolToString clashThrow.success}" = false ] || { echo "standalone did not throw on the clash table" >&2; exit 1; }
+          [ "${lib.boolToString standaloneDefaultEquals}" = true ] || { echo "standalone default conf differs from packages.tmux" >&2; exit 1; }
+          # positive control: a mutated expectation must make the diff gate fail
+          sed 's/M-F9/M-F8/' ${w "tsr-want-owner2" wantOwner} > bad-owner
+          if diff -u bad-owner ${w "tsr-got-owner2" gotOwner} >/dev/null; then
+            echo "gate did not fail: owner render" >&2; exit 1
+          fi
+          echo ok > $out
+        '';
+      };
+    };
+}
