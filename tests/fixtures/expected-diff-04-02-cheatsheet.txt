@@ -1,0 +1,8 @@
++| editorPane | pane | structural | tmux | nvim | n | <A-v> | guarded |
++| editorPane | pane | structural | tmux | nvim | i | <A-v> | guarded |
++| editorWindow | window | structural | tmux | nvim | n | <A-V> | guarded |
++| editorWindow | window | structural | tmux | nvim | i | <A-V> | guarded |
++| windowNav | window | nav | chain | nvim | n | <A-H> | own |
++| windowNav | window | nav | chain | nvim | i | <A-H> | own |
++| windowNav | window | nav | chain | nvim | n | <A-L> | own |
++| windowNav | window | nav | chain | nvim | i | <A-L> | own |
