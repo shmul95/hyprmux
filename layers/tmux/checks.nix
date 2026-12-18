@@ -9,8 +9,48 @@ in
     let
       conf = self'.packages.tmux.passthru.conf;
       block = pkgs.writeText "focus-block" (import ./_render.nix { inherit lib actions; });
+      want = import ./_nav-wants.nix;
+      arm = import ./_arm.nix { inherit lib; };
+      navGot = import ./_nav.nix { inherit lib actions; };
+      focusGot = import ./_render.nix { inherit lib actions; };
+      # a table copy with armMs 1500: both renderers must emit `-d 1.500`
+      slow = actions // {
+        windowNav = actions.windowNav // { armMs = 1500; };
+        sessionNav = actions.sessionNav // { armMs = 1500; };
+        focus = actions.focus // { armMs = 1500; };
+      };
+      navSlow = import ./_nav.nix { inherit lib; actions = slow; };
+      focusSlow = import ./_render.nix { inherit lib; actions = slow; };
+      secOk = lib.boolToString (
+        arm.seconds 1000 == "1" && arm.seconds 1500 == "1.500"
+        && arm.seconds 250 == "0.250" && arm.seconds 2000 == "2"
+        && arm.seconds 5 == "0.005");
+      w = pkgs.writeText;
     in
     {
+      checks.tmux-nav-render = pkgs.runCommand "tmux-nav-render"
+        { nativeBuildInputs = [ pkgs.diffutils pkgs.gnugrep ]; } ''
+        diff -u ${w "nav-want" want.nav} ${w "nav-got" navGot}
+        # focus block = 4 armed root binds + the 4 unchanged copy-mode binds
+        diff -u ${w "focus-want-root" want.focusRoot} <(grep '^bind -n' ${w "focus-got" focusGot})
+        diff -u ${w "focus-want-copy" want.copyMode} <(grep '^bind -T copy-mode-vi' ${w "focus-got2" focusGot})
+        [ "${secOk}" = true ] || { echo "_arm.nix seconds cases failed" >&2; exit 1; }
+        [ "$(grep -c -e '-d 1\.500 ' ${w "nav-slow" navSlow})" = 4 ] \
+          || { echo "armMs override not reflected in nav (-d 1.500 x4 expected)" >&2; exit 1; }
+        [ "$(grep -c -e '-d 1\.500 ' ${w "focus-slow" focusSlow})" = 4 ] \
+          || { echo "armMs override not reflected in focus" >&2; exit 1; }
+        # positive controls: mutated expectations must fail
+        sed 's/window_end_flag/window_start_flag/' ${w "nav-want2" want.nav} > bad-nav
+        if diff -u bad-nav ${w "nav-got2" navGot} >/dev/null; then
+          echo "gate did not fail: nav" >&2; exit 1
+        fi
+        sed 's/split-window -v -b/split-window -v/' ${w "focus-want2" want.focusRoot} > bad-focus
+        if diff -u bad-focus <(grep '^bind -n' ${w "focus-got3" focusGot}) >/dev/null; then
+          echo "gate did not fail: focus" >&2; exit 1
+        fi
+        echo ok > $out
+      '';
+
       checks.tmux-focus-once = pkgs.runCommand "tmux-focus-once" { } ''
         n=$(grep -c '^# Alt-h/j/k/l = pane focus' ${conf})
         [ "$n" = 1 ] || { echo "marker count $n != 1" >&2; exit 1; }
