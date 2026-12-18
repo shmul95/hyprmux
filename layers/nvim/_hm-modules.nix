@@ -1,7 +1,10 @@
 # nvf module builders for the home-manager build (verbatim port of the old
 # shmulvim home-manager.nix body, built from cfg values). Differs from the
 # standalone build by design; do not unify.
-{ lib, pkgs, cfg, smartSplits, extra }:
+# `actions` feeds the structural renderer (HM internal table with extraActions
+# merged in) so fixture actions render in tests only; the smart-splits list
+# keeps the flake table (byte-identical focus block).
+{ lib, pkgs, cfg, smartSplits, extra, own, enabled ? own.defaultLayers, actions }:
 let
   inherit (lib) optional optionalString;
 
@@ -186,6 +189,10 @@ let
     vim.luaConfigRC.shmulvim-extra = extra;
   };
 
+  # Structural keymaps by ownership (03-04). Appended only when non-empty so
+  # the module list — and the derivation — is unchanged for the real table.
+  structural = import ./_structural.nix { inherit lib own enabled actions; };
+
 in
 [ coreModule themeModule treesitterModule ] ++ smartSplits
 ++ optional cfg.lazygit.enable  lazygitModule
@@ -195,3 +202,4 @@ in
 ++ optional cfg.gitsigns.enable  gitsignsModule
 ++ optional cfg.explorer.enable  explorerModule
 ++ optional (extra != "") extraConfigModule
+++ optional (structural != { }) structural

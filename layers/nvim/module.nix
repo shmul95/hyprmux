@@ -4,6 +4,9 @@
 { inputs, config, lib, ... }:
 let
   actions = config.flake.hyprmux.actions;
+  # Bound in the OUTER let: inside the HM module below, `config` is the
+  # home-manager config, which has no `flake` option.
+  own = config.flake.hyprmux.lib;
 in
 {
   flake.hyprmux.homeModules.nvim = { config, lib, pkgs, options, ... }:
@@ -15,7 +18,14 @@ in
       extra = lib.concatStringsSep "\n" (lib.filter (s: s != "") [ cfg.extraConfig bridged ]);
       nvfPkgs = pkgs.extend (import ./_asm-lsp-overlay.nix);
       smartSplits = import ./_smart-splits.nix { inherit lib actions pkgs; };
-      modules = import ./_hm-modules.nix { inherit lib pkgs cfg smartSplits extra; };
+      modules = import ./_hm-modules.nix {
+        inherit lib pkgs cfg smartSplits extra own;
+        # smart-splits renderer keeps the flake table (byte-identical focus
+        # block); structural renderer sees the HM table with extraActions
+        # merged in.
+        actions = config.programs.hyprmux.internal.table;
+        enabled = config.programs.hyprmux.internal.enabled;
+      };
     in
     {
       options.programs.hyprmux.nvim = import ./_options.nix { inherit lib config; };
