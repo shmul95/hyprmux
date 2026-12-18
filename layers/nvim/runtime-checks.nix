@@ -33,13 +33,13 @@
       # does not emit one.
       want = lib.removeSuffix "\n";
       wantOwner = want ''
-        {"vim.keymaps":[{"action":"function() vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [own]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}
+        {"vim":{"keymaps":[{"action":"function() vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [own]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}}
       '';
       wantGuarded = want ''
-        {"vim.keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}
+        {"vim":{"keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}}
       '';
       wantBoth = want ''
-        {"vim.keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" or vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= nil and vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}
+        {"vim":{"keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" or vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= nil and vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}}
       '';
       wantEmpty = "{}";
 
@@ -50,6 +50,18 @@
       standaloneDefaultEquals =
         (import ./_standalone.nix (stdArgs // { actions = real; })).outPath
         == self'.packages.nvim.outPath;
+
+      # --- runtime (task 2): headless nvim proof of the guard. The
+      # fixture-table builds live ONLY inside these checks (no default-output
+      # exposure): ownerNvim = nvim only, fallbackNvim = defaultLayers (tmux
+      # owns, nvim guarded on TMUX).
+      ownerNvim = import ./_standalone.nix (stdArgs // {
+        actions = real // fixtures;
+        enabled = enabledOwner;
+      });
+      fallbackNvim = import ./_standalone.nix (stdArgs // {
+        actions = real // fixtures;
+      });
 
       w = pkgs.writeText;
     in
@@ -69,6 +81,35 @@
           if diff -u bad-owner ${w "nsr-got-owner2" gotOwner} >/dev/null; then
             echo "gate did not fail: owner render" >&2; exit 1
           fi
+          echo ok > $out
+        '';
+
+        # Headless runtime matrix (LAYER-02/LAYER-03). Each case is its own
+        # `nvim --headless` process; the assertion reads the fixture counter
+        # from stdout ONLY (stderr is not asserted: the smart-splits tmux
+        # backend may call tmux at startup inside the sandbox when TMUX is
+        # set). maparg is checked in dict form: string-form maparg returns ""
+        # for Lua-callback keymaps, dict form exposes .callback.
+        nvim-structural-runtime = pkgs.runCommand "nvim-structural-runtime" { } ''
+          set -eu
+          ownerBin=${ownerNvim}/bin/nvim
+          fallbackBin=${fallbackNvim}/bin/nvim
+          lua_check='local d = vim.fn.maparg("<A-F9>", "n", false, true); assert(d ~= nil and d.callback ~= nil, "no map for <A-F9>"); vim.g.fixture_hit = 0; vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<A-F9>", true, false, true), "x", false); io.write(tostring(vim.g.fixture_hit))'
+          export HOME=$TMPDIR XDG_DATA_HOME=$TMPDIR/d XDG_STATE_HOME=$TMPDIR/s XDG_CACHE_HOME=$TMPDIR/c
+          run() { # label want cmd...
+            local label=$1 want=$2 got
+            shift 2
+            got=$("$@" --headless "+lua $lua_check" +q 2>/dev/null || true)
+            if [ "$got" != "$want" ]; then
+              echo "FAIL [$label]: expected $want, observed '$got'" >&2
+              exit 1
+            fi
+            echo "ok [$label]: $got"
+          }
+          run owner/TMUX-unset    1 env -u TMUX "$ownerBin"
+          run owner/TMUX-set      1 env TMUX=/x "$ownerBin"
+          run fallback/TMUX-unset 1 env -u TMUX "$fallbackBin"
+          run fallback/TMUX-set   0 env TMUX=/x,1,0 "$fallbackBin"
           echo ok > $out
         '';
       };
