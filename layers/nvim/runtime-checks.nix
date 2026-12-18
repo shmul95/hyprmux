@@ -126,6 +126,39 @@
           run owner/TMUX-set      1 env TMUX=/x "$ownerBin"
           run fallback/TMUX-unset 1 env -u TMUX "$fallbackBin"
           run fallback/TMUX-set   0 env TMUX=/x,1,0 "$fallbackBin"
+          # --- 04-02: editor fallback + tab-nav matrix on the default-table maps.
+          fk='vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("%s", true, false, true), "x", false)'
+          mapchk='for _, m in ipairs({"n","i"}) do local d = vim.fn.maparg("%s", m, false, true); assert(d ~= nil and next(d) ~= nil, "no %s map in " .. m); if m == "n" then assert(d.callback ~= nil) end end'
+          runlua() { # label want lua-chunk cmd...
+            local label=$1 want=$2 chunk=$3 got
+            shift 3
+            got=$("$@" --headless "+lua $chunk" +qa! 2>/dev/null </dev/null || true)
+            if [ "$got" != "$want" ]; then
+              echo "FAIL [$label]: expected '$want', observed '$got'" >&2
+              exit 1
+            fi
+            echo "ok [$label]: $got"
+          }
+          for key in v V; do
+            if [ $key = v ]; then obs="vim.fn.winnr('\$')"; else obs="vim.fn.tabpagenr('\$')"; fi
+            chunk="$(printf "$mapchk" "<A-$key>" "<A-$key>"); $(printf "$fk" "<A-$key>"); io.write(tostring($obs))"
+            runlua "A-$key/TMUX-unset" 2 "$chunk" env -u TMUX "$fallbackBin"
+            runlua "A-$key/TMUX-set"   1 "$chunk" env TMUX=/x,1,0 "$fallbackBin"
+          done
+          nav() { printf '%s; io.write(vim.fn.tabpagenr() .. ":" .. vim.v.errmsg)' "$(printf "$fk" "$1")"; }
+          # single tab: both directions stay at tab 1, no error text
+          runlua "A-H/edge-first"  "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin"
+          runlua "A-L/edge-last"   "1:" "$(nav '<A-L>')" env -u TMUX "$fallbackBin"
+          # two tabs: forward from 1, back from 2, stop at both ends
+          runlua "A-L/1-to-2"      "2:" "$(nav '<A-L>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
+          runlua "A-L/2-stays"     "2:" "$(nav '<A-L>')" env -u TMUX "$fallbackBin" +tabnew
+          runlua "A-H/2-to-1"      "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew
+          runlua "A-H/1-stays"     "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
+          # insert maps: plain rhs
+          for p in H:tabprevious L:tabnext; do
+            k=''${p%%:*}; c=''${p##*:}
+            runlua "insert-A-$k" "<Esc><Cmd>$c<CR>" 'io.write(vim.fn.maparg("<A-'$k'>", "i"))' env -u TMUX "$fallbackBin"
+          done
           echo ok > $out
         '';
       };

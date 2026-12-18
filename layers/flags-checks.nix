@@ -93,12 +93,13 @@
 
       ed = { editorPane = "tmux"; editorWindow = "tmux"; };
       edNull = { editorPane = null; editorWindow = null; };
+      edNvim = { editorPane = "nvim"; editorWindow = "nvim"; };
 
       flipPairs = {
         tmux-owner = t (ed // { fixtureCreate = "tmux"; }) (own fxDef);
         hyprland-owner = t (ed // { fixtureCreate = "hyprland"; }) (own fxHypr);
-        nvim-owner = t (edNull // { fixtureCreate = "nvim"; }) (own fxNoTmux);
-        nvim-owner-hyprland-only = t (edNull // { fixtureCreate = "hyprland"; }) (own fxNoTmuxHypr);
+        nvim-owner = t (edNvim // { fixtureCreate = "nvim"; }) (own fxNoTmux);
+        nvim-owner-hyprland-only = t (edNvim // { fixtureCreate = "hyprland"; }) (own fxNoTmuxHypr);
         none-owner = t (edNull // { fixtureCreate = null; }) (own fxNone);
         real-empty = t ed (own def);
       };
