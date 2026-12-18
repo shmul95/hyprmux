@@ -22,7 +22,7 @@
       fxHyprSheet = own.cheatsheet hypr all;
       fxNoNvimSheet = own.cheatsheet noNvim all;
 
-      # Literal expectation: header block + all 18 default rows (8 nvim + 8 tmux + 2 kitty).
+      # Literal expectation: header block + all 24 default rows (8 nvim + 8 tmux focus + 4 nav + 2 editor + 2 kitty).
       wantDefault = ''
         # hyprmux cheat-sheet
 
@@ -30,6 +30,8 @@
 
         | Action | Level | Class | Owner | Layer | Context | Key | Mode |
         |--------|-------|-------|-------|-------|---------|-----|------|
+        | editorPane | pane | structural | tmux | tmux | root | M-v | own |
+        | editorWindow | window | structural | tmux | tmux | root | M-V | own |
         | focus | pane | nav | chain | nvim | n | <A-h> | own |
         | focus | pane | nav | chain | nvim | i | <A-h> | own |
         | focus | pane | nav | chain | nvim | n | <A-j> | own |
@@ -48,6 +50,10 @@
         | focus | pane | nav | chain | tmux | copy-mode-vi | M-l | own |
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+c | own |
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+v | own |
+        | sessionNav | session | nav | chain | tmux | root | M-J | own |
+        | sessionNav | session | nav | chain | tmux | root | M-K | own |
+        | windowNav | window | nav | chain | tmux | root | M-H | own |
+        | windowNav | window | nav | chain | tmux | root | M-L | own |
       '';
 
       # Raw HM evaluation (as in layers/flags-checks.nix) for the option check.
@@ -71,7 +77,7 @@
     {
       checks = lib.optionalAttrs (system == "x86_64-linux") {
         cheatsheet-render = pkgs.runCommand "cheatsheet-render" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
-          # full literal default sheet (header, enabled line, separator, 18 rows, final newline)
+          # full literal default sheet (header, enabled line, separator, 24 rows, final newline)
           diff -u ${w "cheatsheet-default-want.md" wantDefault} ${w "cheatsheet-default-got.md" defSheet}
 
           # hyprland on, real table: rows identical, only the Enabled line differs

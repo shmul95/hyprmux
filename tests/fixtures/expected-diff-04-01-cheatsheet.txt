@@ -1,0 +1,6 @@
++| editorPane | pane | structural | tmux | tmux | root | M-v | own |
++| editorWindow | window | structural | tmux | tmux | root | M-V | own |
++| sessionNav | session | nav | chain | tmux | root | M-J | own |
++| sessionNav | session | nav | chain | tmux | root | M-K | own |
++| windowNav | window | nav | chain | tmux | root | M-H | own |
++| windowNav | window | nav | chain | tmux | root | M-L | own |
