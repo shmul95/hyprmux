@@ -173,7 +173,7 @@ case "${1:-}" in
     write_flake new-only
     T="$G/candidate"; rm -rf "$T"
     emit new "$T"
-    if diff -ru "$FIX" "$T" --exclude=normalize.pl --exclude=kitty.nix --exclude=actions-test.nix; then
+    if diff -ru "$FIX" "$T" --exclude=normalize.pl --exclude=kitty.nix --exclude=actions-test.nix --exclude=cheatsheet-default.md; then
       echo "OK: migrated build equals golden fixtures"
     else
       echo "FAIL: migrated build differs from golden fixtures" >&2; exit 1

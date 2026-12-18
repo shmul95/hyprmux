@@ -49,6 +49,24 @@
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+c | own |
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+v | own |
       '';
+
+      # Raw HM evaluation (as in layers/flags-checks.nix) for the option check.
+      hmSrc = inputs.home-manager;
+      hmLib = import (hmSrc + "/modules/lib/stdlib-extended.nix") pkgs.lib;
+      hmModules = import (hmSrc + "/modules/modules.nix") { inherit pkgs; lib = hmLib; check = true; minimal = false; };
+      hm = hyprmux: (hmLib.evalModules {
+        modules = [
+          self.homeManagerModules.default
+          { _module.args.pkgs = hmLib.mkDefault pkgs; }
+          { home = { username = "u"; homeDirectory = "/home/u"; stateVersion = "24.11"; }; }
+          { programs.hyprmux = { enable = true; } // hyprmux; }
+        ] ++ hmModules;
+        class = "homeManager";
+        specialArgs.modulesPath = toString hmSrc + "/modules";
+      }).config;
+
+      optDefault = (hm { }).programs.hyprmux.cheatsheet;
+      optNoKitty = (hm { layers.kitty.enable = false; }).programs.hyprmux.cheatsheet;
     in
     {
       checks = lib.optionalAttrs (system == "x86_64-linux") {
@@ -77,6 +95,45 @@
           # disabled layer: none of its rows ever appear
           if grep -Fq '| nvim |' ${w "fnn.md" fxNoNvimSheet}; then
             echo "nvim rows present with nvim disabled" >&2; exit 1
+          fi
+          echo ok > $out
+        '';
+
+        # committed golden: the package must equal the fixture byte-for-byte
+        cheatsheet-golden = pkgs.runCommand "cheatsheet-golden" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
+          diff -u ${../tests/fixtures/cheatsheet-default.md} ${self'.packages.cheatsheet}
+          echo ok > $out
+        '';
+
+        # owner flip with fixture actions (exact rows, grep -F per plan)
+        cheatsheet-owner-flip = pkgs.runCommand "cheatsheet-owner-flip" { } ''
+          grep -Fq '| fixtureCreate | window | structural | tmux | tmux | root | M-F9 | own |' ${w "fx.md" fxSheet}
+          grep -Fq '| fixtureCreate | window | structural | hyprland | hyprland | global | ALT, F9 | own |' ${w "fxh.md" fxHyprSheet}
+          grep -Fq '| fixtureCreate | window | structural | hyprland | tmux | root | M-F9 | guarded |' ${w "fxh.md" fxHyprSheet}
+          if grep -Fq '| nvim |' ${w "fnn.md" fxNoNvimSheet}; then
+            echo "nvim rows present with nvim disabled" >&2; exit 1
+          fi
+          echo ok > $out
+        '';
+
+        # read-only HM option: equals the package text by default, no kitty rows when kitty off
+        cheatsheet-option = pkgs.runCommand "cheatsheet-option" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
+          diff -u ${self'.packages.cheatsheet} ${w "hm-cheatsheet-default.md" optDefault}
+          if grep -Fq '| kitty |' ${w "hm-cheatsheet-no-kitty.md" optNoKitty}; then
+            echo "kitty rows present with layers.kitty.enable = false" >&2; exit 1
+          fi
+          echo ok > $out
+        '';
+
+        # positive control: a mutated fixture must make the golden diff fail
+        cheatsheet-positive-control = pkgs.runCommand "cheatsheet-positive-control"
+          { nativeBuildInputs = [ pkgs.diffutils pkgs.gnused ]; } ''
+          sed 's/<A-h> | own |/<A-x> | own |/' ${../tests/fixtures/cheatsheet-default.md} > mut.md
+          if cmp -s ${../tests/fixtures/cheatsheet-default.md} mut.md; then
+            echo "mutation was a no-op: cheatsheet-golden" >&2; exit 1
+          fi
+          if diff -u mut.md ${self'.packages.cheatsheet} >/dev/null; then
+            echo "gate did not fail: cheatsheet-golden" >&2; exit 1
           fi
           echo ok > $out
         '';

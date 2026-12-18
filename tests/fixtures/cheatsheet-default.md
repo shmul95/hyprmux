@@ -1,0 +1,24 @@
+# hyprmux cheat-sheet
+
+Enabled layers: nvim, tmux, kitty
+
+| Action | Level | Class | Owner | Layer | Context | Key | Mode |
+|--------|-------|-------|-------|-------|---------|-----|------|
+| focus | pane | nav | chain | nvim | n | <A-h> | own |
+| focus | pane | nav | chain | nvim | i | <A-h> | own |
+| focus | pane | nav | chain | nvim | n | <A-j> | own |
+| focus | pane | nav | chain | nvim | i | <A-j> | own |
+| focus | pane | nav | chain | nvim | n | <A-k> | own |
+| focus | pane | nav | chain | nvim | i | <A-k> | own |
+| focus | pane | nav | chain | nvim | n | <A-l> | own |
+| focus | pane | nav | chain | nvim | i | <A-l> | own |
+| focus | pane | nav | chain | tmux | root | M-h | own |
+| focus | pane | nav | chain | tmux | copy-mode-vi | M-h | own |
+| focus | pane | nav | chain | tmux | root | M-j | own |
+| focus | pane | nav | chain | tmux | copy-mode-vi | M-j | own |
+| focus | pane | nav | chain | tmux | root | M-k | own |
+| focus | pane | nav | chain | tmux | copy-mode-vi | M-k | own |
+| focus | pane | nav | chain | tmux | root | M-l | own |
+| focus | pane | nav | chain | tmux | copy-mode-vi | M-l | own |
+| kittyStrip | - | static | - | kitty | kitty | ctrl+shift+c | own |
+| kittyStrip | - | static | - | kitty | kitty | ctrl+shift+v | own |
