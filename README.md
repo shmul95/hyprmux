@@ -37,6 +37,42 @@ listkeys, kitty (and a positive control). New files must be `git add`ed first: n
 - `scripts/gen-golden.sh --accept` rewrites the fixtures: only after a reviewed nixpkgs/nvf bump, and
   review the fixture diff before committing.
 
+## Layers and ownership (Phase 3)
+
+Each layer is switched by `programs.hyprmux.layers.{nvim,tmux,hyprland,kitty}.enable`. Defaults:
+`nvim`/`tmux` follow the old `programs.hyprmux.{nvim,tmux}.enable` (old names keep working), `kitty`
+follows the master `programs.hyprmux.enable`, `hyprland` defaults to false (a stub until Phase 6:
+setting `layers.hyprland.enable = true` flips structural ownership but renders nothing yet).
+
+The keymap table (`keys/actions.nix`) gives every action a `class` (`nav` or `structural`), a `level`,
+per-layer `bindings.<layer> = [ { key; context; } ]` and per-layer `cmd.<layer>` strings. Ownership
+order is nvim < tmux < hyprland:
+
+- `nav` actions are a chain: every enabled layer with a binding binds them (inner first, passes
+  outward at the edge).
+- `structural` actions are owned by the outermost enabled layer that has a binding for them; inner
+  enabled layers still bind them but behind a runtime guard (`$HYPRLAND_INSTANCE_SIGNATURE` between
+  tmux and Hyprland, `$TMUX` between nvim and tmux) so the outer layer, when present at runtime,
+  acts instead. A disabled layer never binds anything.
+- kitty is static (no ownership; its renderer is unconditional).
+
+Conflicts are detected at eval time; two different actions on the same (layer, context, key) fail
+the Home Manager evaluation and the standalone builders with e.g.
+`hyprmux: key conflict in layer 'tmux', context 'root', key 'M-F8': actions 'clashA' and 'clashB'`.
+
+The generated cheat-sheet (markdown, one row per active binding: action, level, class, owner, layer,
+context, key, mode) is exposed as `packages.cheatsheet` and as the read-only
+`programs.hyprmux.cheatsheet` option.
+
+The ownership/guard machinery is exercised by **test-only fixture actions** injected through
+`programs.hyprmux.internal.extraActions` (HM) or the standalone builders' `actions`/`enabled`
+arguments, defined in `tests/fixtures/actions-test.nix` and never part of any default output. The
+runtime proofs are the `checks.*-structural-runtime` flake checks (throwaway `tmux -L` server with a
+pty client, headless nvim); `scripts/layer-runtime-tmux.sh` runs the tmux proof manually against a
+rendered conf. The headless end-to-end case (nvim + tmux on, kitty and hyprland off) is pinned by
+the `checks.headless-*` checks (eval, tmux conf load in an empty environment, headless nvim init
+load).
+
 ## Options and the extraConfig bridge
 
 Namespaces: `programs.hyprmux.enable` (master) and `programs.hyprmux.{nvim,tmux}.*`, mirroring
