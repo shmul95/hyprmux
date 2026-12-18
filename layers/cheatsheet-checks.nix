@@ -57,7 +57,8 @@
           diff -u ${w "cheatsheet-default-want.md" wantDefault} ${w "cheatsheet-default-got.md" defSheet}
 
           # hyprland on, real table: rows identical, only the Enabled line differs
-          n=$(diff ${w "def.md" defSheet} ${w "hypr.md" hyprSheet} | grep -c '^[<>]')
+          # (|| true: diff exits 1 on any difference and stdenv builds run with pipefail)
+          n=$(diff ${w "def.md" defSheet} ${w "hypr.md" hyprSheet} | grep -c '^[<>]' || true)
           [ "$n" = 2 ] || { echo "hyprland variant changed $n lines, want exactly 1 (the Enabled line)" >&2; exit 1; }
           grep -Fqx "Enabled layers: nvim, tmux, hyprland, kitty" ${w "hypr.md" hyprSheet}
 

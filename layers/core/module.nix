@@ -15,9 +15,18 @@ in
       options.programs.hyprmux = {
         enable = lib.mkEnableOption "hyprmux keymap";
         inherit (opts) layers internal;
+        # Generated cheat-sheet (D5): informational string, hosts may install it;
+        # no file is written by default.
+        cheatsheet = lib.mkOption {
+          type = lib.types.str;
+          readOnly = true;
+          description = "Generated cheat-sheet (markdown) for the enabled layers.";
+        };
       };
 
       config = {
+        programs.hyprmux.cheatsheet = own.cheatsheet enabled table;
+
         programs.hyprmux.internal = {
           table = table0 // cfg.internal.extraActions;
           enabled = lib.genAttrs [ "nvim" "tmux" "hyprland" "kitty" ] (n: cfg.layers.${n}.enable);
