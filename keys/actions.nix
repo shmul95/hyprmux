@@ -15,13 +15,13 @@ let
       arm = "@hyprmux-arm-pane-right"; oppArm = "@hyprmux-arm-pane-left";  split = "split-window -h"; }
   ];
   windowPrev = {
-    key = "M-H"; edge = "window_start_flag"; move = "previous-window";
+    key = "M-H"; nvimKey = "<A-H>"; edge = "window_start_flag"; move = "previous-window";
     create = "new-window -b ${pcp}";
     arm = "@hyprmux-arm-window-prev"; oppArm = "@hyprmux-arm-window-next";
     hint = "window edge: press M-H again to create a window";
   };
   windowNext = {
-    key = "M-L"; edge = "window_end_flag"; move = "next-window";
+    key = "M-L"; nvimKey = "<A-L>"; edge = "window_end_flag"; move = "next-window";
     create = "new-window -a ${pcp}";
     arm = "@hyprmux-arm-window-next"; oppArm = "@hyprmux-arm-window-prev";
     hint = "window edge: press M-L again to create a window";
@@ -63,10 +63,16 @@ in
     inherit armMs hintMs;
     prev = windowPrev;
     next = windowNext;
-    bindings.tmux = [
-      { key = windowPrev.key; context = "root"; }
-      { key = windowNext.key; context = "root"; }
-    ];
+    bindings = {
+      nvim = lib.concatMap (w: [
+        { key = w.nvimKey; context = "n"; }
+        { key = w.nvimKey; context = "i"; }
+      ]) [ windowPrev windowNext ];
+      tmux = [
+        { key = windowPrev.key; context = "root"; }
+        { key = windowNext.key; context = "root"; }
+      ];
+    };
   };
 
   flake.hyprmux.actions.sessionNav = {
@@ -81,18 +87,25 @@ in
     ];
   };
 
-  # nvim bindings/cmd land in 04-02.
   flake.hyprmux.actions.editorPane = {
     class = "structural";
     level = "pane";
-    bindings.tmux = [ { key = "M-v"; context = "root"; } ];
+    bindings = {
+      nvim = [ { key = "<A-v>"; context = "n"; } { key = "<A-v>"; context = "i"; } ];
+      tmux = [ { key = "M-v"; context = "root"; } ];
+    };
+    cmd.nvim = "vnew";
     cmd.tmux = "split-window -h ${pcp} nvim";
   };
 
   flake.hyprmux.actions.editorWindow = {
     class = "structural";
     level = "window";
-    bindings.tmux = [ { key = "M-V"; context = "root"; } ];
+    bindings = {
+      nvim = [ { key = "<A-V>"; context = "n"; } { key = "<A-V>"; context = "i"; } ];
+      tmux = [ { key = "M-V"; context = "root"; } ];
+    };
+    cmd.nvim = "tabnew";
     cmd.tmux = "new-window -a ${pcp} nvim";
   };
 

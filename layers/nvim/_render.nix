@@ -3,6 +3,8 @@
 { lib, actions }:
 let
   dirs = actions.focus.dirs;
+  prev = actions.windowNav.prev;
+  next = actions.windowNav.next;
   nullKeys = [
     "move_cursor_previous"
     "resize_left" "resize_down" "resize_up" "resize_right"
@@ -21,11 +23,43 @@ in
       // lib.genAttrs nullKeys (_: null);
   };
 
-  vim.keymaps = map (d: {
+  vim.keymaps = (map (d: {
     mode = "i";
     key = d.nvimKey;
     action = "<Esc><Cmd>lua require('smart-splits').move_cursor_${d.dir}()<CR>";
     silent = true;
     desc = "Leave insert mode, then focus ${d.dir} [smart-splits]";
-  }) dirs;
+  }) dirs) ++ [
+    # windowNav chain binds (D5): tab pages, stop at the edge (no wrap, no error).
+    {
+      mode = "n";
+      key = prev.nvimKey;
+      lua = true;
+      silent = true;
+      desc = "hyprmux windowNav prev";
+      action = "function() if vim.fn.tabpagenr() > 1 then vim.cmd([[tabprevious]]) end end";
+    }
+    {
+      mode = "n";
+      key = next.nvimKey;
+      lua = true;
+      silent = true;
+      desc = "hyprmux windowNav next";
+      action = "function() if vim.fn.tabpagenr() < vim.fn.tabpagenr('$') then vim.cmd([[tabnext]]) end end";
+    }
+    {
+      mode = "i";
+      key = prev.nvimKey;
+      action = "<Esc><Cmd>tabprevious<CR>";
+      silent = true;
+      desc = "Leave insert mode, then previous tab page";
+    }
+    {
+      mode = "i";
+      key = next.nvimKey;
+      action = "<Esc><Cmd>tabnext<CR>";
+      silent = true;
+      desc = "Leave insert mode, then next tab page";
+    }
+  ];
 }

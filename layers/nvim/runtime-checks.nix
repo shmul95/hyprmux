@@ -22,10 +22,10 @@
 
       render = e: a: builtins.toJSON (import ./_structural.nix { inherit lib own; enabled = e; actions = a; });
 
-      gotOwner = render enabledOwner (real // fixtures);
-      gotGuarded = render enabledGuarded (real // fixtures);
-      gotBoth = render enabledBoth (real // fixtures);
-      gotOff = render enabledOff (real // fixtures);
+      gotOwner = render enabledOwner fixtures;
+      gotGuarded = render enabledGuarded fixtures;
+      gotBoth = render enabledBoth fixtures;
+      gotOff = render enabledOff fixtures;
       gotDefault = render own.defaultLayers real;
 
       # --- literal expectations (plan contract; JSON keys sorted by toJSON).
@@ -42,6 +42,20 @@
         {"vim":{"keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" or vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= nil and vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}}
       '';
       wantEmpty = "{}";
+      g = "function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \\\"\\\" then return end vim.cmd([[";
+      wantDefault = want ''
+        {"vim":{"keymaps":[{"action":"${g}vnew]]) end","desc":"hyprmux editorPane [guarded]","key":"<A-v>","lua":true,"mode":"n","silent":true},{"action":"${g}vnew]]) end","desc":"hyprmux editorPane [guarded]","key":"<A-v>","lua":true,"mode":"i","silent":true},{"action":"${g}tabnew]]) end","desc":"hyprmux editorWindow [guarded]","key":"<A-V>","lua":true,"mode":"n","silent":true},{"action":"${g}tabnew]]) end","desc":"hyprmux editorWindow [guarded]","key":"<A-V>","lua":true,"mode":"i","silent":true}]}}
+      '';
+
+      # windowNav entries appended by layers/nvim/_render.nix (after the 4 focus insert maps).
+      gotNav = builtins.toJSON (lib.drop 4 (import ./_render.nix { inherit lib; actions = real; }).vim.keymaps);
+      gotSmart = builtins.toJSON (import ./_render.nix { inherit lib; actions = real; }).vim.utility.smart-splits;
+      wantNav = want ''
+        [{"action":"function() if vim.fn.tabpagenr() > 1 then vim.cmd([[tabprevious]]) end end","desc":"hyprmux windowNav prev","key":"<A-H>","lua":true,"mode":"n","silent":true},{"action":"function() if vim.fn.tabpagenr() < vim.fn.tabpagenr('$') then vim.cmd([[tabnext]]) end end","desc":"hyprmux windowNav next","key":"<A-L>","lua":true,"mode":"n","silent":true},{"action":"<Esc><Cmd>tabprevious<CR>","desc":"Leave insert mode, then previous tab page","key":"<A-H>","mode":"i","silent":true},{"action":"<Esc><Cmd>tabnext<CR>","desc":"Leave insert mode, then next tab page","key":"<A-L>","mode":"i","silent":true}]
+      '';
+      wantSmart = want ''
+        {"enable":true,"keymaps":{"move_cursor_down":"<A-j>","move_cursor_left":"<A-h>","move_cursor_previous":null,"move_cursor_right":"<A-l>","move_cursor_up":"<A-k>","resize_down":null,"resize_left":null,"resize_right":null,"resize_up":null,"swap_buf_down":null,"swap_buf_left":null,"swap_buf_right":null,"swap_buf_up":null},"setupOpts":{"move":{"at_edge":"stop"},"mux":{"backend":"smart-splits-backend-tmux"}}}
+      '';
 
       # --- standalone: TABLE-05 throw on clash, identity on default ---
       stdArgs = { inherit inputs lib system own; };
@@ -73,7 +87,9 @@
           diff -u ${w "nsr-want-guarded" wantGuarded} ${w "nsr-got-guarded" gotGuarded}
           diff -u ${w "nsr-want-both" wantBoth} ${w "nsr-got-both" gotBoth}
           [ "${gotOff}" = "${wantEmpty}" ] || { echo "nvim-off render is not empty: ${gotOff}" >&2; exit 1; }
-          [ "${gotDefault}" = "${wantEmpty}" ] || { echo "default-table render is not empty: ${gotDefault}" >&2; exit 1; }
+          diff -u ${w "nsr-want-default" wantDefault} ${w "nsr-got-default" gotDefault}
+          diff -u ${w "nsr-want-nav" wantNav} ${w "nsr-got-nav" gotNav}
+          diff -u ${w "nsr-want-smart" wantSmart} ${w "nsr-got-smart" gotSmart}
           [ "${lib.boolToString clashThrow.success}" = false ] || { echo "standalone did not throw on the clash table" >&2; exit 1; }
           [ "${lib.boolToString standaloneDefaultEquals}" = true ] || { echo "standalone default nvim differs from packages.nvim" >&2; exit 1; }
           # positive control: a mutated expectation must make the diff gate fail
