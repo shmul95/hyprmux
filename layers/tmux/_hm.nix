@@ -1,9 +1,14 @@
 # HM tmux.conf + packages builder (port of the tshmux home-manager module).
 # Kept in the old IFD form (readFile of the replaceVars derivation) so the final
 # writeText store path equals the old module's.
-{ lib, pkgs, inputs, cfg, actions, extra }:
+# `actions` feeds the focus renderer (flake table, byte-identical focus block);
+# `structuralActions` feeds the structural renderer (HM internal table with
+# extraActions merged in) so fixture actions render in tests only.
+{ lib, pkgs, inputs, cfg, actions, structuralActions ? actions, own, enabled ? own.defaultLayers, extra }:
 let
   inherit (lib) concatStringsSep optionalString optional;
+
+  structural = import ./_structural.nix { inherit lib own enabled; actions = structuralActions; };
 
   pluginSources = {
     inherit (inputs)
@@ -95,6 +100,7 @@ let
 
       set -g default-command "${cfg.defaultShellCommand}"
     ''
+    + optionalString (structural != "") "\n${structural}"
     + optionalString (extra != "") ''
 
       ${extra}

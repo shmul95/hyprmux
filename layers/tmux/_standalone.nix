@@ -1,6 +1,8 @@
 # Standalone tmux (tshmux a6f6452 content). Bug-for-bug port: plugin loader and
 # stale comment intentionally unchanged; only the focus block is rendered from the keys table.
-{ inputs, pkgs, lib, actions }:
+# Structural binds are appended only when the table produces any (never for the
+# real default table), and the whole table must pass assertNoConflicts (TABLE-05).
+{ inputs, pkgs, lib, actions, own, enabled ? own.defaultLayers }:
 let
   pluginSources = {
     inherit (inputs)
@@ -47,7 +49,7 @@ let
           '';
 
           # tmux.conf as a var in nix (focus block rendered from the keys table)
-          tmuxConf = pkgs.replaceVars ./tmux.conf {
+          tmuxConf0 = pkgs.replaceVars ./tmux.conf {
             focusBlock = lib.removeSuffix "\n" (import ./_render.nix { inherit lib actions; });
             pluginPath = allPlugins;
             inherit pluginLoader;
@@ -55,9 +57,18 @@ let
             zshBin = "${pkgs.zsh}/bin/zsh";
           };
 
+          # Structural binds appended only when non-empty, so the default value
+          # stays the very same derivation (byte-identical output).
+          structural = import ./_structural.nix { inherit lib own enabled actions; };
+          tmuxConf = if structural == "" then tmuxConf0
+            else pkgs.concatText "tmux.conf" [ tmuxConf0 (pkgs.writeText "tmux-structural" ("\n" + structural)) ];
+
           tshmux = pkgs.writeShellScriptBin "tshmux" ''
             export PATH=${pkgs.lib.makeBinPath [ pkgs.wl-clipboard pkgs.xclip ]}:$PATH
             exec ${pkgs.tmux}/bin/tmux -f ${tmuxConf} "$@"
           '';
+
+          result = tshmux // { passthru = { conf = tmuxConf; inherit allPlugins; }; };
 in
-tshmux // { passthru = { conf = tmuxConf; inherit allPlugins; }; }
+# TABLE-05: force the conflict gate before the wrapper can be used.
+builtins.seq (own.assertNoConflicts enabled actions) result

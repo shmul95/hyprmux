@@ -4,6 +4,9 @@
 { inputs, config, lib, ... }:
 let
   actions = config.flake.hyprmux.actions;
+  # Bound in the OUTER let: inside the HM module below, `config` is the
+  # home-manager config, which has no `flake` option.
+  own = config.flake.hyprmux.lib;
 in
 {
   flake.hyprmux.homeModules.tmux = { config, lib, pkgs, options, ... }:
@@ -13,7 +16,13 @@ in
       bridged = lib.optionalString (cfg.bridgeLegacyExtraConfig && hasLegacy)
         config.programs.tshmux.extraConfig;
       extra = lib.concatStringsSep "\n" (lib.filter (s: s != "") [ cfg.extraConfig bridged ]);
-      hm = import ./_hm.nix { inherit lib pkgs inputs cfg actions extra; };
+      hm = import ./_hm.nix {
+        inherit lib pkgs inputs cfg extra actions own;
+        # focus renderer keeps the flake table (byte-identical focus block);
+        # structural renderer sees the HM table with extraActions merged in.
+        structuralActions = config.programs.hyprmux.internal.table;
+        enabled = config.programs.hyprmux.internal.enabled;
+      };
       legacyEnabled = if hasLegacy then config.programs.tshmux.enable else false;
     in
     {
