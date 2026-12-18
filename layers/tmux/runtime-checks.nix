@@ -68,6 +68,30 @@
           fi
           echo ok > $out
         '';
+
+        # Throwaway `tmux -L` server + pty client; the script toggles
+        # HYPRLAND_INSTANCE_SIGNATURE in the session environment (verified to
+        # be what if-shell children see) and fires M-F9 via send-keys -K.
+        # pty allocation inside the build sandbox was verified with util-linux
+        # `script`; if a future nix loses that, run the script manually.
+        tmux-structural-runtime = pkgs.runCommand "tmux-structural-runtime"
+          {
+            nativeBuildInputs = [ pkgs.tmux pkgs.util-linux pkgs.python3 ];
+            TERMINFO_DIRS = "${pkgs.ncurses}/share/terminfo";
+          } ''
+          set -eu
+          {
+            echo "set -g default-shell ${pkgs.runtimeShell}"
+            cat ${w "tsrt-frag-own" gotOwner}
+          } > own.conf
+          {
+            echo "set -g default-shell ${pkgs.runtimeShell}"
+            cat ${w "tsrt-frag-guarded" gotGuarded}
+          } > guarded.conf
+          TERM=xterm bash ${../../scripts/layer-runtime-tmux.sh} "$PWD/own.conf" own
+          TERM=xterm bash ${../../scripts/layer-runtime-tmux.sh} "$PWD/guarded.conf" guarded
+          echo ok > $out
+        '';
       };
     };
 }
