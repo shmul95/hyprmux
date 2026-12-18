@@ -27,13 +27,23 @@
       gotAllOn = render enabledAllOn real;
 
       # --- literal expectations (plan 03-03 behavior list; marker fixed) ---
+      # Real default table: tmux owns the two editor creation keys (D1, 04-01).
+      wantDefault = ''
+        # hyprmux structural binds (generated)
+        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
+        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
+      '';
       wantOwner = ''
         # hyprmux structural binds (generated)
+        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
+        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
         bind -n M-F9 run-shell "echo hit >> /tmp/hyprmux-fixture-marker"
       '';
       wantGuarded = ''
         # hyprmux structural binds (generated)
         set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
+        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
+        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
         bind -n M-F9 if-shell -b '[ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]' { run-shell "echo hit >> /tmp/hyprmux-fixture-marker" }
       '';
 
@@ -57,8 +67,8 @@
           diff -u ${w "tsr-want-owner" wantOwner} ${w "tsr-got-owner" gotOwner}
           diff -u ${w "tsr-want-guarded" wantGuarded} ${w "tsr-got-guarded" gotGuarded}
           [ ! -s ${w "tsr-got-off" gotTmuxOff} ] || { echo "tmux-off render is not empty" >&2; exit 1; }
-          [ ! -s ${w "tsr-got-default" gotDefault} ] || { echo "default-table render is not empty" >&2; exit 1; }
-          [ ! -s ${w "tsr-got-allon" gotAllOn} ] || { echo "all-on default-table render is not empty" >&2; exit 1; }
+          diff -u ${w "tsr-want-default" wantDefault} ${w "tsr-got-default" gotDefault}
+          diff -u ${w "tsr-want-default2" wantDefault} ${w "tsr-got-allon" gotAllOn}
           [ "${lib.boolToString clashThrow.success}" = false ] || { echo "standalone did not throw on the clash table" >&2; exit 1; }
           [ "${lib.boolToString standaloneDefaultEquals}" = true ] || { echo "standalone default conf differs from packages.tmux" >&2; exit 1; }
           # positive control: a mutated expectation must make the diff gate fail

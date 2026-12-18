@@ -58,11 +58,13 @@ in
         len=$(wc -l < ${block})
         sed -n "$start,$((start + len - 1))p" ${conf} | diff - ${block} \
           || { echo "block differs from renderer output" >&2; exit 1; }
-        # order: M-L window bind < block < 'bind -n M--'
-        wl=$(grep -n '^bind -n M-L select-window' ${conf} | cut -d: -f1)
+        # order: nav block start < focus block < 'bind -n M--'
+        nb=$(grep -n '^bind -n M-H if -F' ${conf} | cut -d: -f1)
         sp=$(grep -n '^bind -n M-- split-window' ${conf} | cut -d: -f1)
-        [ "$wl" -lt "$start" ] && [ "$((start + len - 1))" -lt "$sp" ] \
+        [ "$nb" -lt "$start" ] && [ "$((start + len - 1))" -lt "$sp" ] \
           || { echo "block out of position" >&2; exit 1; }
+        n=$(grep -c '^bind -n M-[HJKL] select-window' ${conf} || true)
+        [ "$n" = 0 ] || { echo "old slot binds still present" >&2; exit 1; }
         echo ok > $out
       '';
 
@@ -73,8 +75,14 @@ in
         grep -v '^run-shell' ${conf} > $TMPDIR/keys.conf
         tmux -L t -f $TMPDIR/keys.conf new-session -d -x 80 -y 24
         n=$( { tmux -L t list-keys -T root; tmux -L t list-keys -T copy-mode-vi; } | grep -c ' M-[hjkl] ')
+        nu=$(tmux -L t list-keys -T root | grep -c ' M-[HJKL] ' || true)
+        nold=$(tmux -L t list-keys -T root | grep -c 'select-window -t [0-3]' || true)
         tmux -L t kill-server || true
+        # The M-[hjkl] count is case-sensitive (M-h != M-H): the new M-H/J/K/L nav
+        # binds do not affect it and it stays 8.
         [ "$n" = 8 ] || { echo "expected 8 M-[hjkl] binds, got $n" >&2; exit 1; }
+        [ "$nu" = 4 ] || { echo "expected 4 M-[HJKL] root binds, got $nu" >&2; exit 1; }
+        [ "$nold" = 0 ] || { echo "old select-window slot binds present" >&2; exit 1; }
         echo ok > $out
       '';
     };

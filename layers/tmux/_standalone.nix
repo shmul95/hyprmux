@@ -51,6 +51,7 @@ let
           # tmux.conf as a var in nix (focus block rendered from the keys table)
           tmuxConf0 = pkgs.replaceVars ./tmux.conf {
             focusBlock = lib.removeSuffix "\n" (import ./_render.nix { inherit lib actions; });
+            navBlock = lib.removeSuffix "\n" (import ./_nav.nix { inherit lib actions; });
             pluginPath = allPlugins;
             inherit pluginLoader;
             clipboardCmd = clipboardScript;

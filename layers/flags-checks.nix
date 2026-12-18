@@ -91,17 +91,20 @@
         no-failing-hyprland = t [ ] (failing hypr);
       };
 
+      ed = { editorPane = "tmux"; editorWindow = "tmux"; };
+      edNull = { editorPane = null; editorWindow = null; };
+
       flipPairs = {
-        tmux-owner = t { fixtureCreate = "tmux"; } (own fxDef);
-        hyprland-owner = t { fixtureCreate = "hyprland"; } (own fxHypr);
-        nvim-owner = t { fixtureCreate = "nvim"; } (own fxNoTmux);
-        nvim-owner-hyprland-only = t { fixtureCreate = "hyprland"; } (own fxNoTmuxHypr);
-        none-owner = t { fixtureCreate = null; } (own fxNone);
-        real-empty = t { } (own def);
+        tmux-owner = t (ed // { fixtureCreate = "tmux"; }) (own fxDef);
+        hyprland-owner = t (ed // { fixtureCreate = "hyprland"; }) (own fxHypr);
+        nvim-owner = t (edNull // { fixtureCreate = "nvim"; }) (own fxNoTmux);
+        nvim-owner-hyprland-only = t (edNull // { fixtureCreate = "hyprland"; }) (own fxNoTmuxHypr);
+        none-owner = t (edNull // { fixtureCreate = null; }) (own fxNone);
+        real-empty = t ed (own def);
       };
 
       assertPairs = {
-        unowned-fails = t [ "hyprmux: structural action 'fixtureCreate' has no enabled owning layer" ] (failing fxNone);
+        unowned-fails = t [ "hyprmux: structural action 'editorPane' has no enabled owning layer" "hyprmux: structural action 'editorWindow' has no enabled owning layer" "hyprmux: structural action 'fixtureCreate' has no enabled owning layer" ] (failing fxNone);
         owned-ok = t [ ] (failing fxDef);
         clash-fails = t [ "hyprmux: key conflict in layer 'tmux', context 'root', key 'M-F8': actions 'clashA' and 'clashB'" ]
           (failing clashOn);
