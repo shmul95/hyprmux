@@ -16,7 +16,13 @@ in
     enable = true;
     setupOpts = {
       mux.backend = "smart-splits-backend-tmux";
-      move.at_edge = "stop";
+      # TOP-LEVEL, not move.at_edge: the pinned smart-splits core rev
+      # deep-extends its config table and reads `at_edge` at the top level;
+      # a `move.at_edge` key is stored but never read, and the effective value
+      # fell back to the default (stop under kitty, WRAP elsewhere). Found by
+      # the 04-03 runtime battery (S10): outside a kitty environment the edge
+      # press wrapped around the tmux panes instead of stopping.
+      at_edge = "stop";
     };
     keymaps =
       lib.listToAttrs (map (d: lib.nameValuePair "move_cursor_${d.dir}" d.nvimKey) dirs)

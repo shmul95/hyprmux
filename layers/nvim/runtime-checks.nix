@@ -54,7 +54,7 @@
         [{"action":"function() if vim.fn.tabpagenr() > 1 then vim.cmd([[tabprevious]]) end end","desc":"hyprmux windowNav prev","key":"<A-H>","lua":true,"mode":"n","silent":true},{"action":"function() if vim.fn.tabpagenr() < vim.fn.tabpagenr('$') then vim.cmd([[tabnext]]) end end","desc":"hyprmux windowNav next","key":"<A-L>","lua":true,"mode":"n","silent":true},{"action":"<Esc><Cmd>tabprevious<CR>","desc":"Leave insert mode, then previous tab page","key":"<A-H>","mode":"i","silent":true},{"action":"<Esc><Cmd>tabnext<CR>","desc":"Leave insert mode, then next tab page","key":"<A-L>","mode":"i","silent":true}]
       '';
       wantSmart = want ''
-        {"enable":true,"keymaps":{"move_cursor_down":"<A-j>","move_cursor_left":"<A-h>","move_cursor_previous":null,"move_cursor_right":"<A-l>","move_cursor_up":"<A-k>","resize_down":null,"resize_left":null,"resize_right":null,"resize_up":null,"swap_buf_down":null,"swap_buf_left":null,"swap_buf_right":null,"swap_buf_up":null},"setupOpts":{"move":{"at_edge":"stop"},"mux":{"backend":"smart-splits-backend-tmux"}}}
+        {"enable":true,"keymaps":{"move_cursor_down":"<A-j>","move_cursor_left":"<A-h>","move_cursor_previous":null,"move_cursor_right":"<A-l>","move_cursor_up":"<A-k>","resize_down":null,"resize_left":null,"resize_right":null,"resize_up":null,"swap_buf_down":null,"swap_buf_left":null,"swap_buf_right":null,"swap_buf_up":null},"setupOpts":{"at_edge":"stop","mux":{"backend":"smart-splits-backend-tmux"}}}
       '';
 
       # --- standalone: TABLE-05 throw on clash, identity on default ---
