@@ -102,6 +102,25 @@
           TERM=xterm bash ${../../scripts/layer-runtime-tmux.sh} "$PWD/guarded.conf" guarded
           echo ok > $out
         '';
+
+        # 04-03: the full nav / arm / create / expiry / passthrough scenario
+        # battery in a throwaway `tmux -L` server with a pty client
+        # (scripts/nav-runtime-tmux.sh). The RAW conf is passed as-is: the
+        # script strips the plugin `run-shell` loader lines itself, so that
+        # strip is exercised against the real conf, which contains them.
+        # nvim is the repo-built package (temp HOME/XDG inside the script) and
+        # its bin dir goes onto the server PATH so the bare `nvim` of the
+        # editor binds resolves.
+        nav-runtime-tmux = pkgs.runCommand "nav-runtime-tmux"
+          {
+            nativeBuildInputs = [ pkgs.tmux pkgs.util-linux pkgs.python3 ];
+            TERMINFO_DIRS = "${pkgs.ncurses}/share/terminfo";
+          } ''
+          set -eu
+          TERM=xterm bash ${../../scripts/nav-runtime-tmux.sh} \
+            ${self'.packages.tmux.passthru.conf} ${self'.packages.nvim}/bin/nvim
+          echo ok > $out
+        '';
       };
     };
 }

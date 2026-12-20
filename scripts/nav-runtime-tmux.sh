@@ -33,10 +33,12 @@
 set -euo pipefail
 
 [ $# = 2 ] || { echo "usage: $0 <conf> <nvim-bin>" >&2; exit 64; }
+# Validate BEFORE readlink -f: under `set -e` a failing readlink would exit
+# silently (no message) for a missing path; the checks below own the error.
+[ -f "$1" ] || { echo "conf '$1' not found" >&2; exit 64; }
+[ -x "$2" ] || { echo "nvim-bin '$2' is not executable" >&2; exit 64; }
 SRC=$(readlink -f "$1")
-[ -f "$SRC" ] || { echo "conf '$1' not found" >&2; exit 64; }
 NVIM=$(readlink -f "$2")
-[ -x "$NVIM" ] || { echo "nvim-bin '$2' is not executable" >&2; exit 64; }
 
 TMUXBIN=$(command -v tmux)
 TAILBIN=$(command -v tail)
@@ -70,7 +72,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tmuxc() { env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L "$L" "$@"; }
+# Empirical (tmux 3.8): a pane's PATH comes from the CREATING client's
+# environment - the server-start PATH alone does not reach panes created by
+# control clients or by key-press binds (repro: control-client pane and
+# M-v-created pane both carried the client's PATH, not the server's). Every
+# client this script spawns therefore carries the pinned environment, so the
+# bare `nvim` of the editor binds resolves to the repo-built nvim and never to
+# the user's, and nvim panes run with the temp HOME/XDG.
+PANE_ENV="PATH='$SPATH' HOME='$TD/home' XDG_CONFIG_HOME='$TD/home/.config' XDG_DATA_HOME='$TD/home/.local/share' XDG_STATE_HOME='$TD/home/.local/state' XDG_CACHE_HOME='$TD/home/.cache'"
+
+# Control client. The pinned env leaks into panes created through it (see
+# PANE_ENV) and never into the session/global environment (update-environment
+# covers neither PATH nor HOME), so S12b's PATH=/nonexistent server keeps its
+# documented failure mode. Direct assignments, NOT $PANE_ENV: unquoted variable
+# expansion would carry the literal quote characters into the values.
+tmuxc() {
+  env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE \
+    PATH="$SPATH" HOME="$TD/home" \
+    XDG_CONFIG_HOME="$TD/home/.config" XDG_DATA_HOME="$TD/home/.local/share" \
+    XDG_STATE_HOME="$TD/home/.local/state" XDG_CACHE_HOME="$TD/home/.cache" \
+    tmux -L "$L" "$@"
+}
 
 start_server() { # $1 socket label, $2 PATH for the server environment
   env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE PATH="$2" HOME="$TD/home" \
@@ -82,16 +104,22 @@ start_server() { # $1 socket label, $2 PATH for the server environment
 attach_client() { # $1 socket label
   CLIENT_PID=""
   if command -v script >/dev/null 2>&1; then
-    script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L $1 attach -t t" \
+    script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE $PANE_ENV tmux -L $1 attach -t t" \
       /dev/null </dev/null >/dev/null 2>&1 &
     CLIENT_PID=$!
   else
-    python3 -I - "$1" <<'PY' &
+    python3 -I - "$1" "$SPATH" "$TD/home" <<'PY' &
 import os, pty, sys
 pid, fd = pty.fork()
 if pid == 0:
     for k in ("TMUX", "HYPRLAND_INSTANCE_SIGNATURE"):
         os.environ.pop(k, None)
+    os.environ["PATH"] = sys.argv[2]
+    os.environ["HOME"] = sys.argv[3]
+    os.environ["XDG_CONFIG_HOME"] = sys.argv[3] + "/.config"
+    os.environ["XDG_DATA_HOME"] = sys.argv[3] + "/.local/share"
+    os.environ["XDG_STATE_HOME"] = sys.argv[3] + "/.local/state"
+    os.environ["XDG_CACHE_HOME"] = sys.argv[3] + "/.cache"
     os.execvp("tmux", ["tmux", "-L", sys.argv[1], "attach", "-t", "t"])
 try:
     while True:
@@ -307,17 +335,36 @@ expect S9-window-cwd "$TD/cwd2" dp '#{pane_current_path}'
 
 # ---------------------------------------------------------------- S10
 echo "== S10 @pane-is-vim passthrough (D4 hard point)"
+# Two vertical windows inside nvim (-O), cursor in the left one, plus a shell
+# pane to the right in tmux. Contract: the root bind forwards M-l/M-h to nvim,
+# and nvim consumes them (cursor not at its layout edge -> no mux call). tmux
+# focus must not move and no pane arm may appear; a broken @pane-is-vim guard
+# would move to the shell pane (M-l) or arm pane-left (M-h).
 fresh s10 1
-tmuxc new-window -t "$SID:" -c "$TD/cwd" "$NVIM"
+: > "$TD/cwd/nvim-a.txt"; : > "$TD/cwd/nvim-b.txt"
+tmuxc new-window -t "$SID:" -c "$TD/cwd" "$NVIM" -O "$TD/cwd/nvim-a.txt" "$TD/cwd/nvim-b.txt"
 p1=$(dp '#{pane_id}')
 EXPECT_N=120 expect S10-pane-is-vim 1 tmuxc display -p -t "$p1" '#{@pane-is-vim}'
 tmuxc split-window -h -t "$p1" -c "$TD/cwd"
 tmuxc select-pane -t "$p1"
 expect S10-focus-p1 "$p1" dp '#{pane_id}'
 key M-l
-expect S10-focus-kept "$p1" dp '#{pane_id}'
-expect S10-no-arm 0 arm @hyprmux-arm-pane-right
-expect S10-pane-count 2 npane
+expect S10-vim-move-keeps-focus "$p1" dp '#{pane_id}'
+expect S10-vim-move-no-arm 0 arm @hyprmux-arm-pane-right
+expect S10-vim-pane-count 2 npane
+key M-h
+expect S10-vim-move-back-keeps-focus "$p1" dp '#{pane_id}'
+expect S10-vim-move-back-no-arm 0 arm @hyprmux-arm-pane-left
+# At the tmux left edge with the vim pane current: nvim's smart-splits hands the
+# move to the backend (its layout is at the edge), the backend sees tmux's
+# edge, and at_edge = "stop" ends the chain - tmux moves nothing, arms nothing.
+# A broken guard would arm @hyprmux-arm-pane-left here.
+key M-h
+expect S10-edge-keeps-focus "$p1" dp '#{pane_id}'
+expect S10-edge-no-arm 0 arm @hyprmux-arm-pane-left
+expect S10-edge-pane-count 2 npane
+# Single-pane window running nvim: a double M-l must not arm and not split -
+# the keys go to nvim, whose edge handoff stops at the tmux edge.
 tmuxc new-window -t "$SID:" -c "$TD/cwd" "$NVIM"
 p2=$(dp '#{pane_id}')
 EXPECT_N=120 expect S10-single-pane-is-vim 1 tmuxc display -p -t "$p2" '#{@pane-is-vim}'
