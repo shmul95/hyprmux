@@ -67,8 +67,11 @@
         unowned = own.unowned own.defaultLayers real;
         structural = lib.filter (n: (real.${n}.class or "static") == "structural") (builtins.attrNames real);
       };
+      # default table shape: focus (8 nvim + 8 tmux) + windowNav (4 nvim + 2
+      # tmux) + sessionNav (2 tmux) + kittyStrip (2 kitty); no structural
+      # action (the Alt+v / Alt+V editor keys are withdrawn, 04-05 / D11).
       shapeWant = {
-        nvim = 8; tmux = 8; kitty = 2; hyprland = 0; total = 18;
+        nvim = 12; tmux = 12; kitty = 2; hyprland = 0; total = 26;
         conflicts = 0; unowned = [ ]; structural = [ ];
       };
 

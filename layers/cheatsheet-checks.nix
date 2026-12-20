@@ -22,7 +22,7 @@
       fxHyprSheet = own.cheatsheet hypr all;
       fxNoNvimSheet = own.cheatsheet noNvim all;
 
-      # Literal expectation: header block + all 32 default rows (8 nvim + 8 tmux focus + 4+4 nav + 2+4 editor + 2 kitty).
+      # Literal expectation: header block + all 26 default rows (8 nvim + 8 tmux focus + 4+2 windowNav + 2 sessionNav + 2 kitty; no structural action - the Alt+v / Alt+V editor keys are withdrawn, 04-05 / D11).
       wantDefault = ''
         # hyprmux cheat-sheet
 
@@ -30,12 +30,6 @@
 
         | Action | Level | Class | Owner | Layer | Context | Key | Mode |
         |--------|-------|-------|-------|-------|---------|-----|------|
-        | editorPane | pane | structural | tmux | nvim | n | <A-v> | guarded |
-        | editorPane | pane | structural | tmux | nvim | i | <A-v> | guarded |
-        | editorPane | pane | structural | tmux | tmux | root | M-v | own |
-        | editorWindow | window | structural | tmux | nvim | n | <A-V> | guarded |
-        | editorWindow | window | structural | tmux | nvim | i | <A-V> | guarded |
-        | editorWindow | window | structural | tmux | tmux | root | M-V | own |
         | focus | pane | nav | chain | nvim | n | <A-h> | own |
         | focus | pane | nav | chain | nvim | i | <A-h> | own |
         | focus | pane | nav | chain | nvim | n | <A-j> | own |
@@ -85,7 +79,7 @@
     {
       checks = lib.optionalAttrs (system == "x86_64-linux") {
         cheatsheet-render = pkgs.runCommand "cheatsheet-render" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
-          # full literal default sheet (header, enabled line, separator, 24 rows, final newline)
+          # full literal default sheet (header, enabled line, separator, 26 rows, final newline)
           diff -u ${w "cheatsheet-default-want.md" wantDefault} ${w "cheatsheet-default-got.md" defSheet}
 
           # hyprland on, real table: rows identical, only the Enabled line differs

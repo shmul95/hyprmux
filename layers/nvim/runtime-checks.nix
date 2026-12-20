@@ -42,11 +42,10 @@
         {"vim":{"keymaps":[{"action":"function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \"\" or vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= nil and vim.env.HYPRLAND_INSTANCE_SIGNATURE ~= \"\" then return end vim.cmd([[lua vim.g.fixture_hit = (vim.g.fixture_hit or 0) + 1]]) end","desc":"hyprmux fixtureCreate [guarded]","key":"<A-F9>","lua":true,"mode":"n","silent":true}]}}
       '';
       wantEmpty = "{}";
-      g = "function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= \\\"\\\" then return end vim.cmd([[";
-      wantDefault = want ''
-        {"vim":{"keymaps":[{"action":"${g}vnew]]) end","desc":"hyprmux editorPane [guarded]","key":"<A-v>","lua":true,"mode":"n","silent":true},{"action":"${g}vnew]]) end","desc":"hyprmux editorPane [guarded]","key":"<A-v>","lua":true,"mode":"i","silent":true},{"action":"${g}tabnew]]) end","desc":"hyprmux editorWindow [guarded]","key":"<A-V>","lua":true,"mode":"n","silent":true},{"action":"${g}tabnew]]) end","desc":"hyprmux editorWindow [guarded]","key":"<A-V>","lua":true,"mode":"i","silent":true}]}}
-      '';
-
+      # Real default table: no action of class `structural` has an nvim binding
+      # (the Alt+v / Alt+V editor keys are deferred, 04-CONTEXT D11), so the
+      # structural render is the empty attrset again (default output unaffected).
+      wantDefault = wantEmpty;
       # windowNav entries appended by layers/nvim/_render.nix (after the 4 focus insert maps).
       gotNav = builtins.toJSON (lib.drop 4 (import ./_render.nix { inherit lib; actions = real; }).vim.keymaps);
       gotSmart = builtins.toJSON (import ./_render.nix { inherit lib; actions = real; }).vim.utility.smart-splits;
@@ -126,9 +125,9 @@
           run owner/TMUX-set      1 env TMUX=/x "$ownerBin"
           run fallback/TMUX-unset 1 env -u TMUX "$fallbackBin"
           run fallback/TMUX-set   0 env TMUX=/x,1,0 "$fallbackBin"
-          # --- 04-02: editor fallback + tab-nav matrix on the default-table maps.
+          # --- 04-02/04-05: tab-nav matrix + withdrawn-key matrix on the
+          # default-table maps.
           fk='vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("%s", true, false, true), "x", false)'
-          mapchk='for _, m in ipairs({"n","i"}) do local d = vim.fn.maparg("%s", m, false, true); assert(d ~= nil and next(d) ~= nil, "no %s map in " .. m); if m == "n" then assert(d.callback ~= nil) end end'
           runlua() { # label want lua-chunk cmd...
             local label=$1 want=$2 chunk=$3 got
             shift 3
@@ -139,12 +138,14 @@
             fi
             echo "ok [$label]: $got"
           }
-          for key in v V; do
-            if [ $key = v ]; then obs="vim.fn.winnr('\$')"; else obs="vim.fn.tabpagenr('\$')"; fi
-            chunk="$(printf "$mapchk" "<A-$key>" "<A-$key>"); $(printf "$fk" "<A-$key>"); io.write(tostring($obs))"
-            runlua "A-$key/TMUX-unset" 2 "$chunk" env -u TMUX "$fallbackBin"
-            runlua "A-$key/TMUX-set"   1 "$chunk" env TMUX=/x,1,0 "$fallbackBin"
-          done
+          # Alt+v / Alt+V are withdrawn (D11): hyprmux must create NO mapping
+          # for them, in normal and insert mode, with and without $TMUX. Both
+          # maparg forms are read: string form must be "" and the dict form
+          # must be empty (a Lua-callback keymap only shows in the dict).
+          unbound='local r = {} for _, k in ipairs({"<A-v>", "<A-V>"}) do for _, m in ipairs({"n", "i"}) do local d = vim.fn.maparg(k, m, false, true) r[#r+1] = vim.fn.maparg(k, m) .. "/" .. tostring(next(d) == nil) end end io.write(table.concat(r, ","))'
+          unboundWant='/true,/true,/true,/true'
+          runlua "unbound/TMUX-unset" "$unboundWant" "$unbound" env -u TMUX "$fallbackBin"
+          runlua "unbound/TMUX-set"   "$unboundWant" "$unbound" env TMUX=/x,1,0 "$fallbackBin"
           nav() { printf '%s; io.write(vim.fn.tabpagenr() .. ":" .. vim.v.errmsg)' "$(printf "$fk" "$1")"; }
           # single tab: both directions stay at tab 1, no error text
           runlua "A-H/edge-first"  "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin"

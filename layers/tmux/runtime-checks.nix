@@ -27,23 +27,17 @@
       gotAllOn = render enabledAllOn real;
 
       # --- literal expectations (plan 03-03 behavior list; marker fixed) ---
-      # Real default table: tmux owns the two editor creation keys (D1, 04-01).
-      wantDefault = ''
-        # hyprmux structural binds (generated)
-        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
-        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
-      '';
+      # Real default table: no action of class `structural` has a tmux binding
+      # (the Alt+v / Alt+V editor keys are deferred, 04-CONTEXT D11), so the
+      # default render is the empty string - the pre-phase-4 state again.
+      wantDefault = "";
       wantOwner = ''
         # hyprmux structural binds (generated)
-        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
-        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
         bind -n M-F9 run-shell "echo hit >> /tmp/hyprmux-fixture-marker"
       '';
       wantGuarded = ''
         # hyprmux structural binds (generated)
         set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE
-        bind -n M-v split-window -h -c '#{pane_current_path}' nvim
-        bind -n M-V new-window -a -c '#{pane_current_path}' nvim
         bind -n M-F9 if-shell -b '[ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]' { run-shell "echo hit >> /tmp/hyprmux-fixture-marker" }
       '';
 
@@ -109,8 +103,8 @@
         # script strips the plugin `run-shell` loader lines itself, so that
         # strip is exercised against the real conf, which contains them.
         # nvim is the repo-built package (temp HOME/XDG inside the script) and
-        # its bin dir goes onto the server PATH so the bare `nvim` of the
-        # editor binds resolves.
+        # its bin dir goes onto the server PATH so the nvim panes of the
+        # passthrough scenario (S10) are the repo nvim, never the user's.
         nav-runtime-tmux = pkgs.runCommand "nav-runtime-tmux"
           {
             nativeBuildInputs = [ pkgs.tmux pkgs.util-linux pkgs.python3 ];

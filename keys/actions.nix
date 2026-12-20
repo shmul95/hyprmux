@@ -87,28 +87,11 @@ in
     ];
   };
 
-  flake.hyprmux.actions.editorPane = {
-    class = "structural";
-    level = "pane";
-    bindings = {
-      nvim = [ { key = "<A-v>"; context = "n"; } { key = "<A-v>"; context = "i"; } ];
-      tmux = [ { key = "M-v"; context = "root"; } ];
-    };
-    cmd.nvim = "vnew";
-    cmd.tmux = "split-window -h ${pcp} nvim";
-  };
-
-  flake.hyprmux.actions.editorWindow = {
-    class = "structural";
-    level = "window";
-    bindings = {
-      nvim = [ { key = "<A-V>"; context = "n"; } { key = "<A-V>"; context = "i"; } ];
-      tmux = [ { key = "M-V"; context = "root"; } ];
-    };
-    cmd.nvim = "tabnew";
-    cmd.tmux = "new-window -a ${pcp} nvim";
-  };
-
+  # Alt+v / Alt+V (editor pane / editor window creation) are NOT bound: the
+  # user withdrew the keys on 2026-12-20 because they collide with Vigil
+  # (04-CONTEXT D11, CREATE-03, deferred to v2). The table has no structural
+  # action until Phase 5 pins need one; the structural renderers stay in place
+  # and render "" / { } for the real default table.
   flake.hyprmux.actions.kittyStrip = {
     class = "static";
     clearAll = true;
