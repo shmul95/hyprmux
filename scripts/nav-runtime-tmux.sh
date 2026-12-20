@@ -1,0 +1,440 @@
+#!/usr/bin/env bash
+# Runtime battery for the phase-4 tmux nav / arming / creation binds (04-03).
+# Throwaway `tmux -L` server + pty client, keys fired with `send-keys -K -c`.
+# Never touches the user's tmux: private socket, own TMUX_TMPDIR, TMUX and
+# HYPRLAND_INSTANCE_SIGNATURE stripped from every client invocation, temp
+# HOME/XDG for the repo-built nvim, kill-server in the EXIT trap.
+#
+# Usage: nav-runtime-tmux.sh <conf> <nvim-bin>
+#   conf     rendered tmux conf; plugin `run-shell` loader lines are stripped
+#            defensively into a temp copy (the dead plugin loaders must not
+#            run - same convention as the tmux-listkeys check)
+#   nvim-bin repo-built nvim, required (bin/nvim of packages.nvim / the HM
+#            finalPackage). No fallback: the user's own nvim is never run.
+#
+# Timing contract: an arm expires ~1000 ms after the arming press (armMs in
+# keys/actions.nix). Assertions therefore read the arm option FIRST with a
+# bounded poll (the match doubles as proof the press was processed), then the
+# negatives, and the create press follows well inside the window.
+#
+# The server runs with an explicit PATH (tmux + coreutils + the nvim bin dir):
+# bare `tmux`/`tail`/`head` in run-shell/if-shell children and the bare `nvim`
+# of the editor binds resolve through the server environment (documented
+# assumption, exercised negatively by S12b with PATH=/nonexistent).
+#
+# Empirical notes (2026-12-20, tmux 3.8 probes):
+#   - #{?@opt,1,0} reads 0 for an unset user option; `show -g @opt` fails.
+#   - #{q:session_name} shell-quotes "$x" as \$x and "a b'c" as a\ b\'c.
+#   - Session names starting with $ can be created but NOT targeted by name
+#     ("can't find session"); this battery targets sessions by session_id.
+#   - list-sessions sorts by NAME (probe: creation zz,aa,"a b'c",$x,mm ->
+#     "$x|a b'c|aa|mm|zz"); auto-named new sessions get a numeric name, which
+#     sorts before letters but after '$'.
+set -euo pipefail
+
+[ $# = 2 ] || { echo "usage: $0 <conf> <nvim-bin>" >&2; exit 64; }
+SRC=$(readlink -f "$1")
+[ -f "$SRC" ] || { echo "conf '$1' not found" >&2; exit 64; }
+NVIM=$(readlink -f "$2")
+[ -x "$NVIM" ] || { echo "nvim-bin '$2' is not executable" >&2; exit 64; }
+
+TMUXBIN=$(command -v tmux)
+TAILBIN=$(command -v tail)
+SHBIN=$(command -v sh)
+SPATH="$(dirname "$TMUXBIN"):$(dirname "$TAILBIN"):$(dirname "$NVIM")"
+
+L="nav-$$-$(date +%s)"
+L0=$L
+TD=$(mktemp -d)
+export TMUX_TMPDIR=$TD
+[ -n "${TERM:-}" ] || export TERM=xterm
+mkdir -p "$TD/home" "$TD/cwd" "$TD/cwd2"
+
+# Defensive: strip the plugin loader lines; everything else is the real conf.
+CONF=$TD/battery.conf
+grep -v '^run-shell' "$SRC" > "$CONF"
+WRAP=$TD/wrap.conf
+{
+  echo "set -g default-shell $SHBIN"
+  echo "set -g detach-on-destroy off"
+  echo "source-file $CONF"
+} > "$WRAP"
+
+CLIENT_PID=""
+CLIENT=""
+cleanup() {
+  [ -z "$CLIENT_PID" ] || kill "$CLIENT_PID" 2>/dev/null || true
+  env -u TMUX tmux -L "$L0" kill-server 2>/dev/null || true
+  env -u TMUX tmux -L "${L0}x" kill-server 2>/dev/null || true
+  rm -rf "$TD"
+}
+trap cleanup EXIT
+
+tmuxc() { env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L "$L" "$@"; }
+
+start_server() { # $1 socket label, $2 PATH for the server environment
+  env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE PATH="$2" HOME="$TD/home" \
+    XDG_CONFIG_HOME="$TD/home/.config" XDG_DATA_HOME="$TD/home/.local/share" \
+    XDG_STATE_HOME="$TD/home/.local/state" XDG_CACHE_HOME="$TD/home/.cache" \
+    "$TMUXBIN" -L "$1" -f "$WRAP" new-session -d -s t -x 100 -y 30 -c "$TD/cwd"
+}
+
+attach_client() { # $1 socket label
+  CLIENT_PID=""
+  if command -v script >/dev/null 2>&1; then
+    script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L $1 attach -t t" \
+      /dev/null </dev/null >/dev/null 2>&1 &
+    CLIENT_PID=$!
+  else
+    python3 -I - "$1" <<'PY' &
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    for k in ("TMUX", "HYPRLAND_INSTANCE_SIGNATURE"):
+        os.environ.pop(k, None)
+    os.execvp("tmux", ["tmux", "-L", sys.argv[1], "attach", "-t", "t"])
+try:
+    while True:
+        if not os.read(fd, 1024):
+            break
+except OSError:
+    pass
+PY
+    CLIENT_PID=$!
+  fi
+  CLIENT=""
+  for _ in $(seq 1 50); do
+    CLIENT=$(tmuxc list-clients -F '#{client_name}' 2>/dev/null | head -1 || true)
+    [ -n "$CLIENT" ] && break
+    sleep 0.1
+  done
+  [ -n "$CLIENT" ] || { echo "FAIL: no pty client attached within 5s" >&2; exit 1; }
+}
+
+start_server "$L" "$SPATH"
+attach_client "$L"
+
+FAILED=0
+ok()   { echo "ok   [$1]: $2"; }
+fail() { echo "FAIL [$1]: expected $2, observed $3" >&2; FAILED=1; }
+info() { echo "info [$1]: $2"; }
+
+# expect <label> <expected> <cmd...>: bounded poll (default ~4s, 0.1s steps)
+# until the command's stdout equals expected. A match on a positive assertion
+# is also the evidence that the key press was processed.
+expect() {
+  local label=$1 want=$2 got=""; shift 2
+  for _ in $(seq 1 "${EXPECT_N:-40}"); do
+    got=$("$@" 2>/dev/null || true)
+    [ "$got" = "$want" ] && { ok "$label" "$want"; return 0; }
+    sleep 0.1
+  done
+  fail "$label" "$want" "$got"
+}
+
+key() { tmuxc send-keys -K -c "$CLIENT" "$1"; sleep 0.1; }
+# current session id / name of the pty client
+cur() { tmuxc list-clients -F '#{session_id}' | head -1; }
+curname() { tmuxc list-clients -F '#{client_session}' | head -1; }
+dp() { tmuxc display -p -t "$(cur)" "$1"; }
+arm() { dp "#{?$1,1,0}"; }
+nwin() { tmuxc list-windows -t "$(cur)" | wc -l | tr -d ' '; }
+npane() { tmuxc list-panes -t "$(cur)" | wc -l | tr -d ' '; }
+nsess() { tmuxc list-sessions | wc -l | tr -d ' '; }
+clear_arms() {
+  for o in window-prev window-next session-prev session-next pane-left pane-right pane-up pane-down; do
+    tmuxc set -gqu "@hyprmux-arm-$o"
+  done
+  sleep 1.2 # let stale expiry cleanups from the previous scenario drain
+}
+
+# fresh <name> [windows]: new session with N windows, client switched there by
+# session id (never by name: '$x'-style names cannot be targeted by name),
+# all other sessions killed (arms are server-global, so they are cleared too).
+fresh() {
+  local n=$1 w=${2:-1} i s
+  SID=$(tmuxc new-session -d -P -F '#{session_id}' -s "$n" -c "$TD/cwd")
+  for i in $(seq 2 "$w"); do tmuxc new-window -d -t "$SID:" -c "$TD/cwd"; done
+  tmuxc select-window -t "$SID:0"
+  tmuxc switch-client -c "$CLIENT" -t "$SID"
+  for s in $(tmuxc list-sessions -F '#{session_id}'); do
+    [ "$s" = "$SID" ] || tmuxc kill-session -t "$s" 2>/dev/null || true
+  done
+  clear_arms
+}
+widx() { dp "#{window_index}"; }
+widxs() { tmuxc list-windows -t "$SID" -F "#{window_index}" | tr "\n" " "; }
+
+tmuxc set -g base-index 0 # known baseline for the index assertions
+
+# ---------------------------------------------------------------- S1
+echo "== S1 window move non-edge"
+fresh s1 3
+expect S1-start 0 widx
+key M-L; expect S1-next 1 widx
+expect S1-arm-clear 0 arm @hyprmux-arm-window-next
+key M-H; expect S1-prev 0 widx
+expect S1-arm-clear2 0 arm @hyprmux-arm-window-prev
+
+# ---------------------------------------------------------------- S2
+echo "== S2 right edge arm + create"
+fresh s2 3
+tmuxc select-window -t "$(cur):2"
+expect S2-at-last 2 widx
+key M-L
+expect S2-armed 1 arm @hyprmux-arm-window-next
+expect S2-index-unchanged 2 widx
+expect S2-no-window-yet 3 nwin
+msgs=$(tmuxc show-messages -t "$CLIENT" 2>/dev/null | grep -c 'window edge' || true)
+info S2-hint "$msgs show-messages lines mention the hint (cosmetic)"
+key M-L
+expect S2-created 4 nwin
+expect S2-new-current 3 widx
+expect S2-arm-cleared 0 arm @hyprmux-arm-window-next
+cmd=$(dp '#{pane_current_command}')
+case "$cmd" in *nvim*) fail S2-terminal shell "$cmd" ;; *) ok S2-terminal "$cmd" ;; esac
+
+# ---------------------------------------------------------------- S3
+echo "== S3 left edge arm + create-before"
+fresh s3 3
+tmuxc select-window -t "$(cur):0"
+key M-H
+expect S3-armed 1 arm @hyprmux-arm-window-prev
+expect S3-no-window-yet 3 nwin
+key M-H
+expect S3-created 4 nwin
+expect S3-new-at-0 0 widx
+expect S3-old-shifted "0 1 2 3 " widxs
+expect S3-arm-cleared 0 arm @hyprmux-arm-window-prev
+
+# ---------------------------------------------------------------- S4
+echo "== S4 landing on last does not arm"
+fresh s4 3
+tmuxc select-window -t "$SID:1"
+key M-L
+expect S4-landed 2 widx
+expect S4-no-arm 0 arm @hyprmux-arm-window-next
+
+# ---------------------------------------------------------------- S5
+echo "== S5 opposite press disarms"
+fresh s5 3
+tmuxc select-window -t "$SID:2"
+key M-L
+expect S5-armed 1 arm @hyprmux-arm-window-next
+key M-H
+expect S5-moved-back 1 widx
+expect S5-arm-cleared 0 arm @hyprmux-arm-window-next
+key M-L
+expect S5-moved-again 2 widx
+expect S5-count 3 nwin
+
+# ---------------------------------------------------------------- S6
+echo "== S6 session move / edge / create"
+fresh a 1
+tmuxc new-session -d -s b -c "$TD/cwd"
+tmuxc new-session -d -s c -c "$TD/cwd2"
+key M-J; expect S6-a-to-b b curname
+key M-J; expect S6-b-to-c c curname
+key M-J
+expect S6-armed 1 arm @hyprmux-arm-session-next
+expect S6-no-wrap c curname
+expect S6-no-create-yet 3 nsess
+key M-J
+expect S6-created 4 nsess
+newname=$(curname)
+case "$newname" in a|b|c) fail S6-client-on-new "a new session" "$newname" ;; *) ok S6-client-on-new "$newname" ;; esac
+expect S6-arm-cleared 0 arm @hyprmux-arm-session-next
+expect S6-cwd "$TD/cwd2" dp '#{pane_current_path}'
+# The new session is auto-named numerically, which sorts BEFORE a/b/c: it is
+# the first session by name, so M-K arms there and M-J moves on to a.
+clear_arms
+key M-K
+expect S6-new-is-first-armed 1 arm @hyprmux-arm-session-prev
+key M-J; expect S6-next-from-new a curname
+expect S6-move-clears-arm 0 arm @hyprmux-arm-session-prev
+key M-K; expect S6-prev-back "$newname" curname
+
+# ---------------------------------------------------------------- S7
+echo "== S7 session order regression guard (creation order != name order)"
+fresh zz 1
+tmuxc new-session -d -s aa -c "$TD/cwd"
+tmuxc new-session -d -s mm -c "$TD/cwd"
+tmuxc switch-client -c "$CLIENT" -t aa
+clear_arms
+order=$(tmuxc list-sessions -F '#{session_name}' | tr '\n' ' ')
+[ "$order" = "aa mm zz " ] && ok S7-list-order "$order" || fail S7-list-order "aa mm zz " "$order"
+key M-J; expect S7-aa-to-mm mm curname
+key M-J; expect S7-mm-to-zz zz curname
+key M-J
+expect S7-last-armed 1 arm @hyprmux-arm-session-next
+expect S7-last-no-wrap zz curname
+key M-K; expect S7-zz-to-mm mm curname
+key M-K; expect S7-mm-to-aa aa curname
+key M-K
+expect S7-first-armed 1 arm @hyprmux-arm-session-prev
+expect S7-first-no-wrap aa curname
+
+# ---------------------------------------------------------------- S8
+echo "== S8 window arm expiry (D10)"
+fresh s8 3
+tmuxc select-window -t "$SID:2"
+key M-L
+expect S8-armed 1 arm @hyprmux-arm-window-next
+sleep 1.3
+expect S8-expired 0 arm @hyprmux-arm-window-next
+key M-L
+expect S8-rearmed 1 arm @hyprmux-arm-window-next
+expect S8-count-unchanged 3 nwin
+key M-L
+expect S8-then-creates 4 nwin
+
+# ---------------------------------------------------------------- S9
+echo "== S9 editor creation (CREATE-02)"
+fresh s9 1
+tmuxc new-window -t "$SID:" -c "$TD/cwd2"
+tmuxc kill-window -t "$SID:0"
+clear_arms
+isnvim() { dp '#{m:*nvim*,#{pane_current_command}}'; }
+key M-v
+expect S9-pane-count 2 npane
+EXPECT_N=120 expect S9-pane-nvim 1 isnvim
+expect S9-pane-cwd "$TD/cwd2" dp '#{pane_current_path}'
+w0=$(nwin)
+key M-V
+expect S9-window-count $((w0 + 1)) nwin
+EXPECT_N=120 expect S9-window-nvim 1 isnvim
+expect S9-window-cwd "$TD/cwd2" dp '#{pane_current_path}'
+
+# ---------------------------------------------------------------- S10
+echo "== S10 @pane-is-vim passthrough (D4 hard point)"
+fresh s10 1
+tmuxc new-window -t "$SID:" -c "$TD/cwd" "$NVIM"
+p1=$(dp '#{pane_id}')
+EXPECT_N=120 expect S10-pane-is-vim 1 tmuxc display -p -t "$p1" '#{@pane-is-vim}'
+tmuxc split-window -h -t "$p1" -c "$TD/cwd"
+tmuxc select-pane -t "$p1"
+expect S10-focus-p1 "$p1" dp '#{pane_id}'
+key M-l
+expect S10-focus-kept "$p1" dp '#{pane_id}'
+expect S10-no-arm 0 arm @hyprmux-arm-pane-right
+expect S10-pane-count 2 npane
+tmuxc new-window -t "$SID:" -c "$TD/cwd" "$NVIM"
+p2=$(dp '#{pane_id}')
+EXPECT_N=120 expect S10-single-pane-is-vim 1 tmuxc display -p -t "$p2" '#{@pane-is-vim}'
+key M-l; sleep 0.2; key M-l
+expect S10-no-split 1 npane
+expect S10-no-arm-single 0 arm @hyprmux-arm-pane-right
+# clean up the nvim windows before the next scenario (kill only ours)
+tmuxc kill-window -t "$SID:1" 2>/dev/null || true
+tmuxc kill-window -t "$SID:2" 2>/dev/null || true
+
+# ---------------------------------------------------------------- S13
+echo "== S13 pane edge arm / create / disarm"
+pane_case() { # $1 key, $2 arm suffix, $3 flag on the new pane, $4 opposite flag
+  local k=$1 a=$2 fa=$3 fo=$4
+  fresh "s13$k" 1
+  key "M-$k"
+  expect "S13-$k-armed" 1 arm "@hyprmux-arm-pane-$a"
+  expect "S13-$k-no-split-yet" 1 npane
+  key "M-$k"
+  expect "S13-$k-created" 2 npane
+  expect "S13-$k-new-active-edge" 1 dp "#{$fa}"
+  expect "S13-$k-new-not-opposite-edge" 0 dp "#{$fo}"
+  expect "S13-$k-arm-cleared" 0 arm "@hyprmux-arm-pane-$a"
+  expect "S13-$k-cwd" "$TD/cwd" dp '#{pane_current_path}'
+  cmd=$(dp '#{pane_current_command}')
+  case "$cmd" in *nvim*) fail "S13-$k-terminal" shell "$cmd" ;; *) ok "S13-$k-terminal" "$cmd" ;; esac
+}
+pane_case l right pane_at_right pane_at_left
+pane_case h left pane_at_left pane_at_right
+pane_case j down pane_at_bottom pane_at_top
+pane_case k up pane_at_top pane_at_bottom
+
+fresh s13opp 1
+key M-l
+expect S13-opp-right-armed 1 arm @hyprmux-arm-pane-right
+key M-h
+expect S13-opp-left-armed 1 arm @hyprmux-arm-pane-left
+expect S13-opp-right-cleared 0 arm @hyprmux-arm-pane-right
+key M-l
+expect S13-opp-right-rearmed 1 arm @hyprmux-arm-pane-right
+expect S13-opp-count 1 npane
+
+fresh s13mv 1
+key M-l; key M-l
+expect S13-mv-two-panes 2 npane
+clear_arms
+key M-l
+expect S13-mv-armed-at-right-edge 1 arm @hyprmux-arm-pane-right
+key M-h
+expect S13-mv-moved-left 1 dp '#{pane_at_left}'
+expect S13-mv-right-cleared 0 arm @hyprmux-arm-pane-right
+expect S13-mv-left-cleared 0 arm @hyprmux-arm-pane-left
+key M-l
+expect S13-mv-moved-right 1 dp '#{pane_at_right}'
+expect S13-mv-no-arm 0 arm @hyprmux-arm-pane-right
+expect S13-mv-count 2 npane
+tmuxc select-pane -L
+clear_arms
+key M-l
+expect S13-notedge-moved 1 dp '#{pane_at_right}'
+expect S13-notedge-no-arm 0 arm @hyprmux-arm-pane-right
+
+# ---------------------------------------------------------------- S14
+echo "== S14 pane arm expiry + axis independence (D10)"
+fresh s14 1
+key M-l
+expect S14-armed 1 arm @hyprmux-arm-pane-right
+sleep 1.3
+expect S14-expired 0 arm @hyprmux-arm-pane-right
+key M-l
+expect S14-rearmed 1 arm @hyprmux-arm-pane-right
+expect S14-count-unchanged 1 npane
+key M-l
+expect S14-then-creates 2 npane
+
+fresh s14b 1
+key M-l
+expect S14-h-armed 1 arm @hyprmux-arm-pane-right
+key M-j
+expect S14-v-armed 1 arm @hyprmux-arm-pane-down
+expect S14-v-no-split 1 npane
+expect S14-h-still-armed 1 arm @hyprmux-arm-pane-right
+key M-l
+expect S14-h-creates 2 npane
+
+# ---------------------------------------------------------------- S12
+echo "== S12 awkward session names + quoting"
+fresh '$x' 1
+tmuxc new-session -d -s "a b'c" -c "$TD/cwd"
+n=$(tmuxc list-sessions -F '#{session_name}' | tr '\n' '|')
+[ "$n" = "\$x|a b'c|" ] && ok S12-names "$n" || fail S12-names "\$x|a b'c|" "$n"
+clear_arms
+key M-J; expect S12-move-from-dollar "a b'c" curname
+expect S12-move-no-arm 0 arm @hyprmux-arm-session-next
+key M-J
+expect S12-edge-armed 1 arm @hyprmux-arm-session-next
+expect S12-edge-stays "a b'c" curname
+expect S12-edge-no-create 2 nsess
+key M-J
+expect S12-edge-creates 3 nsess
+bad=$(tmuxc show-messages 2>/dev/null | grep -c 'syntax error' || true)
+info S12-shell-syntax-errors "$bad (state assertions above are authoritative)"
+tmuxc kill-server 2>/dev/null || true # restart: the next case needs a fresh PATH
+sleep 0.3
+kill "$CLIENT_PID" 2>/dev/null || true
+
+echo "== S12b server PATH=/nonexistent (documented assumption, failure mode)"
+L="${L0}x"
+start_server "$L" /nonexistent
+attach_client "$L"
+tmuxc new-session -d -s u -c "$TD/cwd"
+tmuxc switch-client -c "$CLIENT" -t u
+sleep 0.3
+key M-J; key M-J; key M-J
+sleep 1
+expect S12b-no-create 2 nsess
+if tmuxc list-sessions >/dev/null 2>&1; then ok S12b-server-alive up; else fail S12b-server-alive up down; fi
+
+[ "$FAILED" = 0 ] || { echo "FAIL: nav-runtime-tmux battery" >&2; exit 1; }
+echo "PASS: nav-runtime-tmux battery"
