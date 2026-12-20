@@ -157,7 +157,7 @@ end
 {"smart-splits",
 ["after"] = function()
   
-  require("smart-splits").setup({["move"] = {["at_edge"] = "stop"},
+  require("smart-splits").setup({["at_edge"] = "stop",
 ["mux"] = {["backend"] = "smart-splits-backend-tmux"}})
   
 end
