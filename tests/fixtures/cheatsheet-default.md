@@ -4,12 +4,6 @@ Enabled layers: nvim, tmux, kitty
 
 | Action | Level | Class | Owner | Layer | Context | Key | Mode |
 |--------|-------|-------|-------|-------|---------|-----|------|
-| editorPane | pane | structural | tmux | nvim | n | <A-v> | guarded |
-| editorPane | pane | structural | tmux | nvim | i | <A-v> | guarded |
-| editorPane | pane | structural | tmux | tmux | root | M-v | own |
-| editorWindow | window | structural | tmux | nvim | n | <A-V> | guarded |
-| editorWindow | window | structural | tmux | nvim | i | <A-V> | guarded |
-| editorWindow | window | structural | tmux | tmux | root | M-V | own |
 | focus | pane | nav | chain | nvim | n | <A-h> | own |
 | focus | pane | nav | chain | nvim | i | <A-h> | own |
 | focus | pane | nav | chain | nvim | n | <A-j> | own |

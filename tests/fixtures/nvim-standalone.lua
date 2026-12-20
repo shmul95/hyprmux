@@ -1152,38 +1152,6 @@ vim.lsp.enable({"basedpyright",
 
 
 -- SECTION: mappings
-vim.keymap.set("n", "<A-v>", function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= "" then return end vim.cmd([[vnew]]) end, {["desc"] = "hyprmux editorPane [guarded]",
-["expr"] = false,
-["noremap"] = true,
-["nowait"] = false,
-["remap"] = false,
-["script"] = false,
-["silent"] = true,
-["unique"] = false})
-vim.keymap.set("i", "<A-v>", function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= "" then return end vim.cmd([[vnew]]) end, {["desc"] = "hyprmux editorPane [guarded]",
-["expr"] = false,
-["noremap"] = true,
-["nowait"] = false,
-["remap"] = false,
-["script"] = false,
-["silent"] = true,
-["unique"] = false})
-vim.keymap.set("n", "<A-V>", function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= "" then return end vim.cmd([[tabnew]]) end, {["desc"] = "hyprmux editorWindow [guarded]",
-["expr"] = false,
-["noremap"] = true,
-["nowait"] = false,
-["remap"] = false,
-["script"] = false,
-["silent"] = true,
-["unique"] = false})
-vim.keymap.set("i", "<A-V>", function() if vim.env.TMUX ~= nil and vim.env.TMUX ~= "" then return end vim.cmd([[tabnew]]) end, {["desc"] = "hyprmux editorWindow [guarded]",
-["expr"] = false,
-["noremap"] = true,
-["nowait"] = false,
-["remap"] = false,
-["script"] = false,
-["silent"] = true,
-["unique"] = false})
 vim.keymap.set("i", "<A-h>", "<Esc><Cmd>lua require('smart-splits').move_cursor_left()<CR>", {["desc"] = "Leave insert mode, then focus left [smart-splits]",
 ["expr"] = false,
 ["noremap"] = true,
