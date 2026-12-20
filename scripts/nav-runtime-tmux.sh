@@ -11,6 +11,8 @@
 #            run - same convention as the tmux-listkeys check)
 #   nvim-bin repo-built nvim, required (bin/nvim of packages.nvim / the HM
 #            finalPackage). No fallback: the user's own nvim is never run.
+#   Env HYPRMUX_TMUX: the real tmux binary (default: `tmux` on PATH). Wrapper
+#            scripts are refused - see the check below.
 #
 # Timing contract: an arm expires ~1000 ms after the arming press (armMs in
 # keys/actions.nix). Assertions therefore read the arm option FIRST with a
@@ -19,8 +21,8 @@
 #
 # The server runs with an explicit PATH (tmux + coreutils + the nvim bin dir):
 # bare `tmux`/`tail`/`head` in run-shell/if-shell children and the bare `nvim`
-# of the editor binds resolve through the server environment (documented
-# assumption, exercised negatively by S12b with PATH=/nonexistent).
+# launched by S10 (passthrough) resolve through the server environment
+# (documented assumption, exercised negatively by S12b with PATH=/nonexistent).
 #
 # Empirical notes (2026-12-20, tmux 3.8 probes):
 #   - #{?@opt,1,0} reads 0 for an unset user option; `show -g @opt` fails.
@@ -40,7 +42,18 @@ set -euo pipefail
 SRC=$(readlink -f "$1")
 NVIM=$(readlink -f "$2")
 
-TMUXBIN=$(command -v tmux)
+TMUXBIN=${HYPRMUX_TMUX:-$(command -v tmux)}
+# Refuse wrapper scripts (e.g. tshmux: `exec tmux -f <live conf> "$@"`).
+# Empirical (tmux 3.8, 2026-12-21): tmux loads EVERY -f file, so through a
+# wrapper the throwaway server also loads the user's live conf and runs its
+# plugin loaders; the user's current binds (Vigil M-v/M-V, old slot selects)
+# then show up in list-keys and the assertions test the wrong key table.
+# Pass the real tmux binary via HYPRMUX_TMUX (the Nix check has pkgs.tmux on
+# PATH and is unaffected).
+if [ "$(head -c 2 "$TMUXBIN" 2>/dev/null)" = '#!' ]; then
+  echo "FAIL: '$TMUXBIN' is a wrapper script; set HYPRMUX_TMUX to the real tmux binary" >&2
+  exit 64
+fi
 TAILBIN=$(command -v tail)
 SHBIN=$(command -v sh)
 SPATH="$(dirname "$TMUXBIN"):$(dirname "$TAILBIN"):$(dirname "$NVIM")"
@@ -65,20 +78,26 @@ WRAP=$TD/wrap.conf
 CLIENT_PID=""
 CLIENT=""
 cleanup() {
-  [ -z "$CLIENT_PID" ] || kill "$CLIENT_PID" 2>/dev/null || true
-  env -u TMUX tmux -L "$L0" kill-server 2>/dev/null || true
-  env -u TMUX tmux -L "${L0}x" kill-server 2>/dev/null || true
+  # pty client: TERM, bounded wait, then KILL (a `script` client of the
+  # second server was once observed to outlive a plain TERM in the trap).
+  if [ -n "$CLIENT_PID" ]; then
+    kill "$CLIENT_PID" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$CLIENT_PID" 2>/dev/null || break; sleep 0.1; done
+    kill -9 "$CLIENT_PID" 2>/dev/null || true
+  fi
+  env -u TMUX "$TMUXBIN" -L "$L0" kill-server 2>/dev/null || true
+  env -u TMUX "$TMUXBIN" -L "${L0}x" kill-server 2>/dev/null || true
   rm -rf "$TD"
 }
 trap cleanup EXIT
 
 # Empirical (tmux 3.8): a pane's PATH comes from the CREATING client's
 # environment - the server-start PATH alone does not reach panes created by
-# control clients or by key-press binds (repro: control-client pane and
-# M-v-created pane both carried the client's PATH, not the server's). Every
-# client this script spawns therefore carries the pinned environment, so the
-# bare `nvim` of the editor binds resolves to the repo-built nvim and never to
-# the user's, and nvim panes run with the temp HOME/XDG.
+# control clients or by key-press binds (repro: a control-client pane and a
+# bind-created pane both carried the client's PATH, not the server's). Every
+# client this script spawns therefore carries the pinned environment, so nvim
+# panes (S10) resolve to the repo-built nvim and never to the user's, and
+# run with the temp HOME/XDG.
 PANE_ENV="PATH='$SPATH' HOME='$TD/home' XDG_CONFIG_HOME='$TD/home/.config' XDG_DATA_HOME='$TD/home/.local/share' XDG_STATE_HOME='$TD/home/.local/state' XDG_CACHE_HOME='$TD/home/.cache'"
 
 # Control client. The pinned env leaks into panes created through it (see
@@ -91,7 +110,7 @@ tmuxc() {
     PATH="$SPATH" HOME="$TD/home" \
     XDG_CONFIG_HOME="$TD/home/.config" XDG_DATA_HOME="$TD/home/.local/share" \
     XDG_STATE_HOME="$TD/home/.local/state" XDG_CACHE_HOME="$TD/home/.cache" \
-    tmux -L "$L" "$@"
+    "$TMUXBIN" -L "$L" "$@"
 }
 
 start_server() { # $1 socket label, $2 PATH for the server environment
@@ -104,11 +123,11 @@ start_server() { # $1 socket label, $2 PATH for the server environment
 attach_client() { # $1 socket label
   CLIENT_PID=""
   if command -v script >/dev/null 2>&1; then
-    script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE $PANE_ENV tmux -L $1 attach -t t" \
+    script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE $PANE_ENV '$TMUXBIN' -L $1 attach -t t" \
       /dev/null </dev/null >/dev/null 2>&1 &
     CLIENT_PID=$!
   else
-    python3 -I - "$1" "$SPATH" "$TD/home" <<'PY' &
+    python3 -I - "$1" "$SPATH" "$TD/home" "$TMUXBIN" <<'PY' &
 import os, pty, sys
 pid, fd = pty.fork()
 if pid == 0:
@@ -120,7 +139,7 @@ if pid == 0:
     os.environ["XDG_DATA_HOME"] = sys.argv[3] + "/.local/share"
     os.environ["XDG_STATE_HOME"] = sys.argv[3] + "/.local/state"
     os.environ["XDG_CACHE_HOME"] = sys.argv[3] + "/.cache"
-    os.execvp("tmux", ["tmux", "-L", sys.argv[1], "attach", "-t", "t"])
+    os.execv(sys.argv[4], [sys.argv[4], "-L", sys.argv[1], "attach", "-t", "t"])
 try:
     while True:
         if not os.read(fd, 1024):
@@ -317,21 +336,33 @@ key M-L
 expect S8-then-creates 4 nwin
 
 # ---------------------------------------------------------------- S9
-echo "== S9 editor creation (CREATE-02)"
+echo "== S9 editor keys unbound (Alt+v / Alt+V withdrawn, D11)"
+# The shipped conf must carry no M-v / M-V binding in ANY key table (a stale
+# bind would keep stealing Vigil's keys), and pressing them in a shell pane
+# must create neither a pane nor a window. Positive control: the same
+# detector must find the M-H nav bind, proving the regex can match.
+# Empirical (tmux 3.8): plain `list-keys` is COLUMN-ALIGNED
+# (`bind-key  -T root  M-H  if -F ...`) and `#{key}`/`#{table}` are NOT
+# list-keys formats (they render empty), so the key is matched by position
+# after the optional `-T <table>` / `-n`, on runs of whitespace. Scope: the
+# tables the conf binds (root, copy-mode-vi - same as the tmux-listkeys
+# check); tmux's built-in emacs copy-mode table has a default `M-v` =
+# page-up on every tmux regardless of conf and is not a Vigil collision.
 fresh s9 1
-tmuxc new-window -t "$SID:" -c "$TD/cwd2"
-tmuxc kill-window -t "$SID:0"
-clear_arms
-isnvim() { dp '#{m:*nvim*,#{pane_current_command}}'; }
+keyre='^bind-key[[:space:]]+(-T[[:space:]]+[^[:space:]]+[[:space:]]+)?(-n[[:space:]]+)?M-%s([[:space:]]|$)'
+n=$({ tmuxc list-keys -T root; tmuxc list-keys -T copy-mode-vi; } | grep -Ec "$(printf "$keyre" '[vV]')" || true)
+[ "$n" = 0 ] && ok S9-listkeys-unbound "$n" || fail S9-listkeys-unbound 0 "$n"
+n=$({ tmuxc list-keys -T root; tmuxc list-keys -T copy-mode-vi; } | grep -Ec "$(printf "$keyre" 'H')" || true)
+[ "$n" -ge 1 ] && ok S9-detector-control "M-H found ($n)" || fail S9-detector-control ">=1" "$n"
 key M-v
-expect S9-pane-count 2 npane
-EXPECT_N=120 expect S9-pane-nvim 1 isnvim
-expect S9-pane-cwd "$TD/cwd2" dp '#{pane_current_path}'
-w0=$(nwin)
+expect S9-v-pane-count 1 npane
+expect S9-v-window-count 1 nwin
+expect S9-v-no-arm 0 arm @hyprmux-arm-pane-left
 key M-V
-expect S9-window-count $((w0 + 1)) nwin
-EXPECT_N=120 expect S9-window-nvim 1 isnvim
-expect S9-window-cwd "$TD/cwd2" dp '#{pane_current_path}'
+expect S9-V-pane-count 1 npane
+expect S9-V-window-count 1 nwin
+cmd=$(dp '#{pane_current_command}')
+case "$cmd" in *nvim*) fail S9-terminal shell "$cmd" ;; *) ok S9-terminal "$cmd" ;; esac
 
 # ---------------------------------------------------------------- S10
 echo "== S10 @pane-is-vim passthrough (D4 hard point)"
