@@ -50,7 +50,7 @@
       gotNav = builtins.toJSON (lib.drop 4 (import ./_render.nix { inherit lib; actions = real; }).vim.keymaps);
       gotSmart = builtins.toJSON (import ./_render.nix { inherit lib; actions = real; }).vim.utility.smart-splits;
       wantNav = want ''
-        [{"action":"function() if vim.fn.tabpagenr() > 1 then vim.cmd([[tabprevious]]) end end","desc":"hyprmux windowNav prev","key":"<A-H>","lua":true,"mode":"n","silent":true},{"action":"function() if vim.fn.tabpagenr() < vim.fn.tabpagenr('$') then vim.cmd([[tabnext]]) end end","desc":"hyprmux windowNav next","key":"<A-L>","lua":true,"mode":"n","silent":true},{"action":"<Esc><Cmd>tabprevious<CR>","desc":"Leave insert mode, then previous tab page","key":"<A-H>","mode":"i","silent":true},{"action":"<Esc><Cmd>tabnext<CR>","desc":"Leave insert mode, then next tab page","key":"<A-L>","mode":"i","silent":true}]
+        [{"action":"function() if vim.fn.tabpagenr() > 1 then vim.cmd([[tabprevious]]) end end","desc":"hyprmux windowNav prev","key":"<A-H>","lua":true,"mode":"n","silent":true},{"action":"function() if vim.fn.tabpagenr() < vim.fn.tabpagenr('$') then vim.cmd([[tabnext]]) end end","desc":"hyprmux windowNav next","key":"<A-L>","lua":true,"mode":"n","silent":true},{"action":"<Esc><Cmd>if tabpagenr() > 1 | tabprevious | endif<CR>","desc":"Leave insert mode, then previous tab page","key":"<A-H>","mode":"i","silent":true},{"action":"<Esc><Cmd>if tabpagenr() < tabpagenr('$') | tabnext | endif<CR>","desc":"Leave insert mode, then next tab page","key":"<A-L>","mode":"i","silent":true}]
       '';
       wantSmart = want ''
         {"enable":true,"keymaps":{"move_cursor_down":"<A-j>","move_cursor_left":"<A-h>","move_cursor_previous":null,"move_cursor_right":"<A-l>","move_cursor_up":"<A-k>","resize_down":null,"resize_left":null,"resize_right":null,"resize_up":null,"swap_buf_down":null,"swap_buf_left":null,"swap_buf_right":null,"swap_buf_up":null},"setupOpts":{"at_edge":"stop","mux":{"backend":"smart-splits-backend-tmux"}}}
@@ -155,11 +155,24 @@
           runlua "A-L/2-stays"     "2:" "$(nav '<A-L>')" env -u TMUX "$fallbackBin" +tabnew
           runlua "A-H/2-to-1"      "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew
           runlua "A-H/1-stays"     "1:" "$(nav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
-          # insert maps: plain rhs
-          for p in H:tabprevious L:tabnext; do
-            k=''${p%%:*}; c=''${p##*:}
-            runlua "insert-A-$k" "<Esc><Cmd>$c<CR>" 'io.write(vim.fn.maparg("<A-'$k'>", "i"))' env -u TMUX "$fallbackBin"
-          done
+          # insert maps: rhs guarded so they stop at the first/last tab (D5,
+          # 04-REVIEW WR-01: plain :tabprevious/:tabnext wrapped)
+          runlua "insert-A-H" "<Esc><Cmd>if tabpagenr() > 1 | tabprevious | endif<CR>" 'io.write(vim.fn.maparg("<A-H>", "i"))' env -u TMUX "$fallbackBin"
+          runlua "insert-A-L" "<Esc><Cmd>if tabpagenr() < tabpagenr('\$') | tabnext | endif<CR>" 'io.write(vim.fn.maparg("<A-L>", "i"))' env -u TMUX "$fallbackBin"
+          # insert-mode edge matrix: `i` enters insert mode, then the Alt key;
+          # same expectations as the normal-mode rows above (no wrap, no error)
+          inav() { printf '%s; io.write(vim.fn.tabpagenr() .. ":" .. vim.v.errmsg)' "$(printf "$fk" "i$1")"; }
+          runlua "i-A-H/edge-first" "1:" "$(inav '<A-H>')" env -u TMUX "$fallbackBin"
+          runlua "i-A-L/edge-last"  "1:" "$(inav '<A-L>')" env -u TMUX "$fallbackBin"
+          runlua "i-A-L/1-to-2"     "2:" "$(inav '<A-L>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
+          runlua "i-A-L/2-stays"    "2:" "$(inav '<A-L>')" env -u TMUX "$fallbackBin" +tabnew
+          runlua "i-A-H/2-to-1"     "1:" "$(inav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew
+          runlua "i-A-H/1-stays"    "1:" "$(inav '<A-H>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
+          # positive control: the same feed path drives an insert map, and the
+          # pre-fix unguarded rhs (on a scratch key) DOES wrap 1 -> 2 there, so
+          # the 1-stays rows above are not passing vacuously
+          ctl='vim.keymap.set("i", "<F5>", "<Esc><Cmd>tabprevious<CR>")'
+          runlua "i-ctl-unguarded-wraps" "2:" "$ctl; $(inav '<F5>')" env -u TMUX "$fallbackBin" +tabnew +tabfirst
           echo ok > $out
         '';
       };

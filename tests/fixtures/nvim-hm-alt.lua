@@ -851,7 +851,7 @@ vim.keymap.set("n", "<A-L>", function() if vim.fn.tabpagenr() < vim.fn.tabpagenr
 ["script"] = false,
 ["silent"] = true,
 ["unique"] = false})
-vim.keymap.set("i", "<A-H>", "<Esc><Cmd>tabprevious<CR>", {["desc"] = "Leave insert mode, then previous tab page",
+vim.keymap.set("i", "<A-H>", "<Esc><Cmd>if tabpagenr() > 1 | tabprevious | endif<CR>", {["desc"] = "Leave insert mode, then previous tab page",
 ["expr"] = false,
 ["noremap"] = true,
 ["nowait"] = false,
@@ -859,7 +859,7 @@ vim.keymap.set("i", "<A-H>", "<Esc><Cmd>tabprevious<CR>", {["desc"] = "Leave ins
 ["script"] = false,
 ["silent"] = true,
 ["unique"] = false})
-vim.keymap.set("i", "<A-L>", "<Esc><Cmd>tabnext<CR>", {["desc"] = "Leave insert mode, then next tab page",
+vim.keymap.set("i", "<A-L>", "<Esc><Cmd>if tabpagenr() < tabpagenr('$') | tabnext | endif<CR>", {["desc"] = "Leave insert mode, then next tab page",
 ["expr"] = false,
 ["noremap"] = true,
 ["nowait"] = false,

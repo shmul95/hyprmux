@@ -36,7 +36,8 @@ in
     silent = true;
     desc = "Leave insert mode, then focus ${d.dir} [smart-splits]";
   }) dirs) ++ [
-    # windowNav chain binds (D5): tab pages, stop at the edge (no wrap, no error).
+    # windowNav chain binds (D5): tab pages, stop at the edge (no wrap, no error),
+    # in normal AND insert mode (plain :tabprevious/:tabnext wrap: 04-REVIEW WR-01).
     {
       mode = "n";
       key = prev.nvimKey;
@@ -56,14 +57,14 @@ in
     {
       mode = "i";
       key = prev.nvimKey;
-      action = "<Esc><Cmd>tabprevious<CR>";
+      action = "<Esc><Cmd>if tabpagenr() > 1 | tabprevious | endif<CR>";
       silent = true;
       desc = "Leave insert mode, then previous tab page";
     }
     {
       mode = "i";
       key = next.nvimKey;
-      action = "<Esc><Cmd>tabnext<CR>";
+      action = "<Esc><Cmd>if tabpagenr() < tabpagenr('$') | tabnext | endif<CR>";
       silent = true;
       desc = "Leave insert mode, then next tab page";
     }

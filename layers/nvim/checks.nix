@@ -12,9 +12,12 @@
           exit 1
         fi
       done
-      for p in H:tabprevious L:tabnext; do
-        k=''${p%%:*}; c=''${p##*:}
-        want="<Esc><Cmd>$c<CR>"
+      # windowNav insert maps stop at the first/last tab (D5, 04-REVIEW WR-01).
+      for k in H L; do
+        case $k in
+          H) want="<Esc><Cmd>if tabpagenr() > 1 | tabprevious | endif<CR>" ;;
+          L) want="<Esc><Cmd>if tabpagenr() < tabpagenr('\$') | tabnext | endif<CR>" ;;
+        esac
         got=$(${config.packages.nvim}/bin/nvim --headless "+lua io.write(vim.fn.maparg('<A-$k>','i'))" +q 2>&1)
         if [ "$got" != "$want" ]; then
           echo "windowNav insert map <A-$k> mismatch: got '$got' want '$want'" >&2
