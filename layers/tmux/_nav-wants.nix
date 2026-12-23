@@ -1,7 +1,7 @@
 # Literal expectations for tmux-nav-render (written out from the plan contract;
 # NOT derived from the renderers). Plain strings so quoting stays byte-exact.
 let
-  createSess = "run-shell -b 'sid=$(tmux new-session -d -c \"#{pane_current_path}\" -P -F \"##{session_id}\") && tmux switch-client -c \"#{client_name}\" -t \"$sid\"'";
+  createSess = "run-shell -b 'sid=$(tmux new-session -d -c #{q:pane_current_path} -P -F \"##{session_id}\") && tmux switch-client -c #{q:client_name} -t \"$sid\"'";
 in
 {
   nav = builtins.concatStringsSep "\n" [

@@ -498,6 +498,34 @@ key M-J
 expect S12-edge-creates 3 nsess
 bad=$(tmuxc show-messages 2>/dev/null | grep -c 'syntax error' || true)
 info S12-shell-syntax-errors "$bad (state assertions above are authoritative)"
+
+# ---------------------------------------------------------------- S12c
+echo "== S12c hostile cwd on session create (04-REVIEW CR-01 regression)"
+# The create branch run-shells `tmux new-session -c <cwd>`; run-shell expands
+# the format BEFORE /bin/sh parses it. With the pre-fix "#{pane_current_path}"
+# this directory name closed the quote and ran the touch commands (marker
+# files appeared). With #{q:...} nothing runs and the new session gets the
+# exact cwd. Covers `"`, `;`, `$(...)`, backticks, a space and an apostrophe.
+HD="$TD/inj\"; touch $TD/PWNED1; echo \"\$(touch $TD/PWNED2)\`touch $TD/PWNED3\` a'b c;d"
+mkdir -p "$HD"
+SID=$(tmuxc new-session -d -P -F '#{session_id}' -s inj -c "$HD")
+tmuxc switch-client -c "$CLIENT" -t "$SID"
+for s in $(tmuxc list-sessions -F '#{session_id}'); do
+  [ "$s" = "$SID" ] || tmuxc kill-session -t "$s" 2>/dev/null || true
+done
+clear_arms
+expect S12c-start-cwd "$HD" dp '#{pane_current_path}'
+key M-J
+expect S12c-armed 1 arm @hyprmux-arm-session-next
+key M-J
+expect S12c-created 2 nsess
+off_inj() { [ "$(curname)" != inj ] && echo 1 || echo 0; }
+expect S12c-client-on-new 1 off_inj
+expect S12c-cwd-exact "$HD" dp '#{pane_current_path}'
+sleep 0.5 # give a (broken) injected command time to run before the negative
+pwned=$(ls "$TD" | grep -c '^PWNED' || true)
+[ "$pwned" = 0 ] && ok S12c-no-injection "$pwned marker files" || fail S12c-no-injection "0 marker files" "$pwned"
+
 tmuxc kill-server 2>/dev/null || true # restart: the next case needs a fresh PATH
 sleep 0.3
 kill "$CLIENT_PID" 2>/dev/null || true

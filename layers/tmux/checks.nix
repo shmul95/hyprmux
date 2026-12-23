@@ -39,6 +39,14 @@ in
           || { echo "armMs override not reflected in nav (-d 1.500 x4 expected)" >&2; exit 1; }
         [ "$(grep -c -e '-d 1\.500 ' ${w "focus-slow" focusSlow})" = 4 ] \
           || { echo "armMs override not reflected in focus" >&2; exit 1; }
+        # CR-01: a run-shell body must never splice a raw (un-q:) cwd / client
+        # name into shell text. Positive control: the pre-fix form must match.
+        unq='run-shell .*#\{(pane_current_path|client_name)\}'
+        if grep -Eq "$unq" ${w "nav-got-unq" navGot}; then
+          echo "raw #{pane_current_path}/#{client_name} inside run-shell (use #{q:...})" >&2; exit 1
+        fi
+        sed 's/#{q:pane_current_path}/"#{pane_current_path}"/' ${w "nav-got-unq2" navGot} > unq-ctl
+        grep -Eq "$unq" unq-ctl || { echo "gate did not fail: raw-format control" >&2; exit 1; }
         # positive controls: mutated expectations must fail
         sed 's/window_end_flag/window_start_flag/' ${w "nav-want2" want.nav} > bad-nav
         if diff -u bad-nav ${w "nav-got2" navGot} >/dev/null; then

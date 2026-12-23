@@ -17,8 +17,13 @@ let
     "bind -n ${d.key} if -F '#{${d.edge}}' { if -F '#{${d.arm}}' { ${clear d.arm} ; ${d.create} } { "
     + armSeq d w.armMs w.hintMs
     + " } } { ${d.move} ; ${clear d.arm} ; ${clear d.oppArm} }";
+  # run-shell format-expands its argument before /bin/sh sees it, so every
+  # server-side value spliced into the shell text goes through #{q:...}
+  # (shell-escaped, NOT wrapped in "": that would make the escapes literal).
+  # A raw "#{pane_current_path}" let a directory name containing `"`, `$(`,
+  # backticks or `;` execute on the create press (04-REVIEW CR-01).
   createSession =
-    "run-shell -b 'sid=$(tmux new-session -d -c \"#{pane_current_path}\" -P -F \"##{session_id}\") && tmux switch-client -c \"#{client_name}\" -t \"$sid\"'";
+    "run-shell -b 'sid=$(tmux new-session -d -c #{q:pane_current_path} -P -F \"##{session_id}\") && tmux switch-client -c #{q:client_name} -t \"$sid\"'";
   sessionBind = d:
     let
       test = "if-shell 'test \"$(tmux list-sessions -F \"##{session_name}\" | ${d.listEnd})\" ${d.cmp} #{q:session_name}'";
