@@ -42,7 +42,16 @@ set -euo pipefail
 SRC=$(readlink -f "$1")
 NVIM=$(readlink -f "$2")
 
-TMUXBIN=${HYPRMUX_TMUX:-$(command -v tmux)}
+# Resolve explicitly: under `set -e` a failing `command -v` inside a default
+# expansion exits silently (04-REVIEW WR-04), same trap as readlink above.
+if [ -n "${HYPRMUX_TMUX:-}" ]; then
+  TMUXBIN=$HYPRMUX_TMUX
+  [ -f "$TMUXBIN" ] && [ -x "$TMUXBIN" ] \
+    || { echo "HYPRMUX_TMUX='$TMUXBIN' is not an executable file" >&2; exit 64; }
+else
+  TMUXBIN=$(command -v tmux) \
+    || { echo "no tmux on PATH; set HYPRMUX_TMUX=<real tmux binary>" >&2; exit 64; }
+fi
 # Refuse wrapper scripts (e.g. tshmux: `exec tmux -f <live conf> "$@"`).
 # Empirical (tmux 3.8, 2026-12-21): tmux loads EVERY -f file, so through a
 # wrapper the throwaway server also loads the user's live conf and runs its
