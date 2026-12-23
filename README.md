@@ -149,6 +149,13 @@ programs.shmulvim.installPackage = lib.mkForce false; # keep enable = true so dj
 
 Assertions fire if both old and new would install the same thing.
 
+vigil only injects into `programs.tshmux.extraConfig` while tshmux is enabled, and tshmux turns
+`programs."vigil-tmux".enable` off with itself (mkDefault). So with tshmux off, hyprmux takes over that
+cascade: `vigil-tmux.enable` follows `programs.tshmux.vigil.enable` (an explicit user value still wins)
+and vigil's `run-shell` line is appended to the hyprmux tmux config, where tshmux put it. Check:
+`tmux-vigil-takeover`. spine's `modules/hyprmux.nix` applies this transition config when a host sets
+`programs.hyprmux.enable = true`.
+
 ## REPO-04: hosts consumes hyprmux (without modifying hosts)
 
 `scripts/repo04-hosts-check.sh eval|build` creates a scratch flake in
