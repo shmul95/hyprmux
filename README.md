@@ -111,6 +111,10 @@ Behaviour notes:
   **server-global**: every client and session of one tmux server shares it. That is fine for
   the single-user workflow; a second client pressing at its own edge within the window would
   see the first client's arm (it expires within a second).
+- The expiry is a delayed `run-shell` that cannot be cancelled, so it is token-guarded: each arm
+  stores a fresh value of the `@hyprmux-arm-seq` counter, and the expiry job only clears the arm
+  if it still holds the value it was scheduled for. Arming, disarming and re-arming inside one
+  second therefore keeps the new arm for its full window (a stale job clears nothing).
 - The generated `run-shell` / `if-shell` children call bare `tmux`, `tail` and `head`, resolved
   through the **tmux server's environment**. Start the server with tmux and coreutils on PATH
   (true under the HM/NixOS-managed login environment). Without them the session edges and the

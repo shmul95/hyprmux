@@ -6,13 +6,13 @@ let
   w = actions.windowNav;
   s = actions.sessionNav;
   clear = o: "set -gqu ${o}";
-  # Arm this direction, drop the opposite one, schedule expiry, show the hint.
-  armSeq = a: ms: hintMs: lib.concatStringsSep " ; " [
-    (clear a.oppArm)
-    "set -g ${a.arm} 1"
-    "run-shell -b -d ${arm.seconds ms} 'tmux set -gqu ${a.arm} 2>/dev/null'"
-    "display-message -d ${toString hintMs} '${a.hint}'"
-  ];
+  # Arm this direction, drop the opposite one, schedule the token-guarded
+  # expiry (_arm.nix), show the hint.
+  armSeq = a: ms: hintMs: lib.concatStringsSep " ; " (
+    [ (clear a.oppArm) ]
+    ++ arm.set a.arm ms
+    ++ [ "display-message -d ${toString hintMs} '${a.hint}'" ]
+  );
   windowBind = d:
     "bind -n ${d.key} if -F '#{${d.edge}}' { if -F '#{${d.arm}}' { ${clear d.arm} ; ${d.create} } { "
     + armSeq d w.armMs w.hintMs

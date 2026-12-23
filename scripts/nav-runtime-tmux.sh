@@ -335,6 +335,32 @@ expect S8-count-unchanged 3 nwin
 key M-L
 expect S8-then-creates 4 nwin
 
+echo "== S8b stale expiry must not clear a newer arm (04-REVIEW WR-02)"
+# arm (expiry job A due t0+1s) -> disarm by moving away -> move back ->
+# re-arm (job B due t1+1s) -> wait past t0+1s, still before t1+1s: job A
+# fired and must have cleared nothing (token-guarded expiry); the next press
+# creates. Pre-fix, job A cleared the re-arm and this press only re-armed.
+now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
+fresh s8b 3
+tmuxc select-window -t "$SID:2"
+t0=$(now_ms); key M-L
+expect S8b-armed 1 arm @hyprmux-arm-window-next
+key M-H; expect S8b-moved-away 1 widx
+expect S8b-disarmed 0 arm @hyprmux-arm-window-next
+key M-L; expect S8b-back-on-last 2 widx
+t1=$(now_ms); key M-L
+expect S8b-rearmed 1 arm @hyprmux-arm-window-next
+wait_ms=$(( t0 + 1250 - $(now_ms) ))
+[ "$wait_ms" -gt 0 ] && sleep "$(printf '%d.%03d' $((wait_ms / 1000)) $((wait_ms % 1000)))"
+if [ $(( $(now_ms) - t1 )) -lt 900 ]; then
+  [ "$(arm @hyprmux-arm-window-next)" = 1 ] && ok S8b-survives-stale-expiry 1 \
+    || fail S8b-survives-stale-expiry 1 0
+  key M-L
+  expect S8b-creates 4 nwin
+else
+  info S8b-timing "re-arm landed $(( $(now_ms) - t1 )) ms ago (>= 900): host too slow to place the probe between the two expiries; not asserted"
+fi
+
 # ---------------------------------------------------------------- S9
 echo "== S9 editor keys unbound (Alt+v / Alt+V withdrawn, D11)"
 # The shipped conf must carry no M-v / M-V binding in ANY key table (a stale
