@@ -171,14 +171,18 @@ positive_control() {
 # smart-splits at_edge line), as a sorted multiset; sidecars must not share a line (a shared
 # line would be counted twice), so an overlap is refused loudly. Nothing is retyped here.
 expected_nvim() {
-  local f g
-  cat "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt | LC_ALL=C sort > "$S/expected-nvim.txt"
-  for f in "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt; do
-    for g in "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt; do
+  local f g ov files=()
+  shopt -s nullglob
+  files=("$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt)
+  shopt -u nullglob
+  [ "${#files[@]}" -gt 0 ] || { echo "FAIL: no expected-diff-*-nvim.txt sidecars found" >&2; exit 1; }
+  cat "${files[@]}" | LC_ALL=C sort > "$S/expected-nvim.txt"
+  for f in "${files[@]}"; do
+    for g in "${files[@]}"; do
       [ "$f" \< "$g" ] || continue
-      if comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g") | grep -q .; then
-        echo "FAIL: nvim expected sidecars overlap: $f / $g" >&2; exit 1
-      fi
+      # captured output, not `comm | grep -q` (SIGPIPE + pipefail could hide an overlap)
+      ov=$(comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g"))
+      [ -z "$ov" ] || { echo "FAIL: nvim expected sidecars overlap: $f / $g" >&2; exit 1; }
     done
   done
   echo "$S/expected-nvim.txt"
@@ -187,14 +191,18 @@ expected_nvim() {
 # expected list for tmux = UNION of all expected-diff-*-tmux.txt sidecars (phase 4 nav/focus lines,
 # phase 5 pin/swap lines), same multiset + pairwise-overlap guard as expected_nvim.
 expected_tmux() {
-  local f g
-  cat "$HYPRMUX"/tests/fixtures/expected-diff-*-tmux.txt | LC_ALL=C sort > "$S/expected-tmux.txt"
-  for f in "$HYPRMUX"/tests/fixtures/expected-diff-*-tmux.txt; do
-    for g in "$HYPRMUX"/tests/fixtures/expected-diff-*-tmux.txt; do
+  local f g ov files=()
+  shopt -s nullglob
+  files=("$HYPRMUX"/tests/fixtures/expected-diff-*-tmux.txt)
+  shopt -u nullglob
+  [ "${#files[@]}" -gt 0 ] || { echo "FAIL: no expected-diff-*-tmux.txt sidecars found" >&2; exit 1; }
+  cat "${files[@]}" | LC_ALL=C sort > "$S/expected-tmux.txt"
+  for f in "${files[@]}"; do
+    for g in "${files[@]}"; do
       [ "$f" \< "$g" ] || continue
-      if comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g") | grep -q .; then
-        echo "FAIL: tmux expected sidecars overlap: $f / $g" >&2; exit 1
-      fi
+      # captured output, not `comm | grep -q` (SIGPIPE + pipefail could hide an overlap)
+      ov=$(comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g"))
+      [ -z "$ov" ] || { echo "FAIL: tmux expected sidecars overlap: $f / $g" >&2; exit 1; }
     done
   done
   echo "$S/expected-tmux.txt"
