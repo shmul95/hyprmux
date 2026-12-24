@@ -10,7 +10,7 @@
 #         a temp copy (no nvim: the @pane-is-vim scenario uses a flagged pane).
 #   Env HYPRMUX_TMUX: the real tmux binary (default: `tmux` on PATH). Wrapper
 #         scripts are refused (they would load the user's live conf).
-# Swap scenarios, PATH-less and multi-pane cases are added in 05-05.
+# 05-05 adds swap, refusals, multi-pane, token guard and PATH-less scenarios.
 set -euo pipefail
 
 [ $# = 1 ] || { echo "usage: $0 <conf>" >&2; exit 64; }
@@ -61,6 +61,7 @@ cleanup() {
     kill -9 "$CLIENT_PID" 2>/dev/null || true
   fi
   env -u TMUX "$TMUXBIN" -L "$L0" kill-server 2>/dev/null || true
+  env -u TMUX "$TMUXBIN" -L "${L0}x" kill-server 2>/dev/null || true
   rm -rf "$TD"
 }
 trap cleanup EXIT
@@ -140,7 +141,7 @@ stable() {
   [ "$a" = "$b" ] && ok "$label" "$a" || fail "$label" "$a" "$b"
 }
 
-key() { tmuxc send-keys -K -c "$CLIENT" "$1"; sleep 0.1; }
+key() { timeout 10 "$TMUXBIN" -L "$L" send-keys -K -c "$CLIENT" "$1" || echo "WARN: key $1 rc=$?" >&2; sleep 0.1; }
 cur() { tmuxc list-clients -F '#{session_id}' | head -1; }
 curname() { tmuxc list-clients -F '#{client_session}' | head -1; }
 dp() { tmuxc display -p -t "$(cur)" "$1"; }
@@ -149,6 +150,11 @@ wid() { tmuxc display -p -t "$1" '#{window_id}'; }
 pinv() { tmuxc show -gqv "@hyprmux-pin-$1"; }
 tbl() { tmuxc list-clients -F '#{client_key_table}' | head -1; }
 swapstate() { tmuxc show -gqv @hyprmux-swap-a; tmuxc show -gqv @hyprmux-swap-b; }
+order() { tmuxc list-windows -t "$1" -F '#{window_index}:#{window_id}' | tr '\n' ' ' | sed 's/ $//'; }
+curidx() { tmuxc display -p -t "$1" '#{window_index}'; }
+panes() { tmuxc list-panes -t "$1" | wc -l | tr -d ' '; }
+nwin_of() { tmuxc list-windows -t "$1" | wc -l | tr -d ' '; }
+capn() { local c; c=$(tmuxc show -gqv @hyprmux-cap); echo "${c:-0}"; }
 marker() { tmuxc show -gqv @marker; }
 armset() { tmuxc show -gqv "$1"; }
 
@@ -178,7 +184,7 @@ mksess() { # $1 name, $2 windows
 }
 leak_pane() {
   rm -f "$TD/leak"
-  tmuxc respawn-pane -k -t "$(cur)" "cat > $TD/leak"
+  tmuxc respawn-pane -k -t "$(cur)" "$CATBIN > $TD/leak"
   sleep 0.3
 }
 leaked() { cat "$TD/leak" 2>/dev/null || true; }
@@ -351,6 +357,182 @@ tmuxc set -p -t "$(cur):0" @pane-is-vim 1 2>/dev/null || tmuxc set -p -t "$SID:0
 key M-3
 expect P9-jump "$W1" dp '#{window_id}'
 tmuxc set -pu -t "$SID:0" @pane-is-vim 2>/dev/null || true
+
+# ---------------------------------------------------------------- P10
+echo "== P10 swap within a session (SWAP-01, D6, A1)"
+fresh p10 3
+Wa=$(wid "$SID:0"); Wb=$(wid "$SID:1"); Wc=$(wid "$SID:2")
+tmuxc select-window -t "$SID:0"; key M-n; key 1
+tmuxc select-window -t "$SID:2"; key M-n; key 2
+tmuxc select-window -t "$SID:1"
+expect P10-pin1 "$Wa" pinv 1
+expect P10-pin2 "$Wc" pinv 2
+key M-s; expect P10-stage1 hyprmux-swap tbl
+key 1; expect P10-stage2 hyprmux-swap2 tbl
+key 2
+expect P10-order "0:$Wc 1:$Wb 2:$Wa" order "$SID"
+expect P10-cur-index 1 curidx "$SID"
+expect P10-cur-window "$Wb" dp '#{window_id}'
+expect P10-root root tbl
+expect P10-swap-clean "" swapstate
+expect P10-pin1-follows "$Wa" pinv 1
+expect P10-pin2-follows "$Wc" pinv 2
+# A1: view index 0 (now Wc), swap back: current INDEX stays 0, the window shown changes
+tmuxc select-window -t "$SID:0"
+expect P10-A1-before "$Wc" dp '#{window_id}'
+key M-s; key 1; key 2
+expect P10-A1-order "0:$Wa 1:$Wb 2:$Wc" order "$SID"
+expect P10-A1-index 0 curidx "$SID"
+expect P10-A1-window "$Wa" dp '#{window_id}'
+info P10 "A1: viewed window changes, index stays"
+
+# ---------------------------------------------------------------- P11
+echo "== P11 swap across sessions (D6)"
+fresh p11a 2
+A=$SID; WA1=$(wid "$A:1")
+tmuxc select-window -t "$A:1"; key M-n; key 3
+B=$(mksess p11b 2)
+WB0=$(wid "$B:0")
+tmuxc select-window -t "$B:0"
+tmuxc switch-client -c "$CLIENT" -t "$B"
+key M-n; key 4
+expect P11-pin3 "$WA1" pinv 3
+expect P11-pin4 "$WB0" pinv 4
+ACUR=$(curidx "$A"); BCUR=$(curidx "$B")
+key M-s; key 3; key 4
+expect P11-A-slot1 "$WB0" wid "$A:1"
+expect P11-B-slot0 "$WA1" wid "$B:0"
+expect P11-A-count 2 nwin_of "$A"
+expect P11-B-count 2 nwin_of "$B"
+expect P11-A-cur "$ACUR" curidx "$A"
+expect P11-B-cur "$BCUR" curidx "$B"
+expect P11-root root tbl
+expect P11-swap-clean "" swapstate
+tmuxc switch-client -c "$CLIENT" -t "$A"
+expect P11-view-A "$WB0" wid "$A:1"
+expect P11-pins-follow3 "$WA1" pinv 3
+
+# ---------------------------------------------------------------- P12
+echo "== P12 swap refusals (D6)"
+fresh p12 3
+W0=$(wid "$SID:0"); W1=$(wid "$SID:1"); W2=$(wid "$SID:2")
+tmuxc select-window -t "$SID:1"; key M-n; key 1
+tmuxc select-window -t "$SID:2"; key M-n; key 2
+tmuxc select-window -t "$SID:0"
+BASE=$(order "$SID")
+key M-s; key 1; key 5
+sleep 0.3
+expect P12a-order "$BASE" order "$SID"
+expect P12a-clean "" swapstate
+expect P12a-root root tbl
+h=$(hint_has 'swap: need two different pinned slots')
+if [ "$h" -ge 1 ] 2>/dev/null; then ok P12a-hint "$h"; else fail P12a-hint ">=1" "$h"; fi
+key M-s; key 2; key 2
+sleep 0.3
+expect P12b-order "$BASE" order "$SID"
+expect P12b-clean "" swapstate
+expect P12b-root root tbl
+key M-s; key 9; key 1
+sleep 0.3
+expect P12d-order "$BASE" order "$SID"
+expect P12d-clean "" swapstate
+expect P12d-root root tbl
+# (c) dead target
+tmuxc kill-window -t "$W2"
+sleep 0.3
+BASE=$(order "$SID")
+key M-s; key 1; key 2
+sleep 0.3
+expect P12c-order "$BASE" order "$SID"
+expect P12c-dead-slot "" pinv 2
+expect P12c-kept "$W1" pinv 1
+expect P12c-clean "" swapstate
+expect P12c-root root tbl
+# (e) Escape between the keys
+leak_pane
+key M-s; key 1; key Escape
+expect P12e-root root tbl
+expect P12e-clean "" swapstate
+expect P12e-order "$BASE" order "$SID"
+key 3; key Enter
+expect P12e-leak 3 leaked
+
+# ---------------------------------------------------------------- P13
+echo "== P13 root key inert during swap stage 2"
+fresh p13 2
+tmuxc select-window -t "$SID:1"; key M-n; key 1
+tmuxc select-window -t "$SID:0"
+key M-s; key 1; key M-F9
+sleep 0.4
+expect P13-marker-unset "" marker
+expect P13-root root tbl
+expect P13-clean "" swapstate
+
+# ---------------------------------------------------------------- P14
+echo "== P14 multi-pane window (D2, A5)"
+fresh p14 3
+tmuxc split-window -h -t "$SID:1" -c "$TD/cwd"
+tmuxc select-window -t "$SID:1"
+W1=$(wid "$SID:1"); W2=$(wid "$SID:2")
+PI=$(tmuxc display -p -t "$SID:1" '#{pane_index}')
+key M-n; key 6
+expect P14-pinned "$W1" pinv 6
+tmuxc select-window -t "$SID:2"; key M-n; key 7
+tmuxc select-window -t "$SID:0"
+key M-6
+expect P14-jump-window "$W1" dp '#{window_id}'
+expect P14-jump-pane "$PI" dp '#{pane_index}'
+key M-s; key 6; key 7
+expect P14-w1-panes 2 panes "$W1"
+expect P14-w2-panes 1 panes "$W2"
+expect P14-moved "$W2" wid "$SID:1"
+
+# ---------------------------------------------------------------- P16
+echo "== P16 stale expiry cannot clear a newer capture (T-05-07)"
+fresh p16 1
+c0=$(capn)
+key M-n; T0=$(date +%s.%N); c1=$(capn)
+key 3
+sleep 0.5
+key M-s; c2=$(capn)
+if [ "$c1" = "$((c0+1))" ]; then ok P16-cap-inc1 "$c0->$c1"; else fail P16-cap-inc1 "$((c0+1))" "$c1"; fi
+if [ "$c2" = "$((c1+1))" ]; then ok P16-cap-inc2 "$c1->$c2"; else fail P16-cap-inc2 "$((c1+1))" "$c2"; fi
+# past the OLD expiry (T0+2.0) but before the new one (~T0+2.7)
+sleep "$(awk -v t0="$T0" -v now="$(date +%s.%N)" 'BEGIN { d = t0 + 2.3 - now; if (d < 0) d = 0; printf "%.2f", d }')"
+expect P16-stale-cleared-nothing hyprmux-swap tbl
+sleep 1.2
+expect P16-new-expiry root tbl
+expect P16-clean "" swapstate
+# P17 (mouse, A2) stays manual-only per VALIDATION.
+
+# ---------------------------------------------------------------- P15
+echo "== P15 PATH-less server (Pitfall 5, T-05-06)"
+L="${L0}x"
+start_server "$L" /nonexistent
+attach_client "$L"
+fresh p15 3
+W0=$(wid "$SID:0"); W1=$(wid "$SID:1"); W2=$(wid "$SID:2")
+tmuxc select-window -t "$SID:1"; key M-n; key 4
+tmuxc select-window -t "$SID:2"; key M-n; key 5
+tmuxc select-window -t "$SID:0"
+expect P15-pin4 "$W1" pinv 4
+key M-4
+expect P15-jump "$W1" dp '#{window_id}'
+key M-s; key 4; key 5
+expect P15-swap-order "0:$W0 1:$W2 2:$W1" order "$SID"
+expect P15-swap-clean "" swapstate
+leak_pane
+key M-n; sleep 2.6
+info P15 "table after unrunnable expiry: $(tbl) (not asserted)"
+key Escape
+expect P15-escape-root root tbl
+expect P15-clean "" swapstate
+# the failed expiry job (no tmux on PATH) leaves its error in a view-mode on the pane:
+# that is run-shell output, not a stuck key table. Leave it, then keys reach the pane.
+info P15 "pane mode after failed expiry: $(dp '#{pane_mode}')"
+tmuxc send-keys -t "$(dp '#{pane_id}')" -X cancel 2>/dev/null || true
+key 4; key Enter
+expect P15-leak 4 leaked
 
 fresh end 1
 echo
