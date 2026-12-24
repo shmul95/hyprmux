@@ -189,8 +189,12 @@ Behaviour notes:
   client's timeout no-ops and it stays in its capture table until its next key (which cancels it).
   The timeout only ever resets a client that is still in a `hyprmux-*` key table, so a stale job
   never disturbs a prefix or other table you typed after a finished capture.
-- The expiry job calls bare `tmux` from the server environment (same PATH assumption as phase 4).
-  Without it the capture never times out, but any key still cancels it.
+- The expiry job calls bare `tmux` from the server environment (same PATH assumption as phase 4,
+  shared with the arm job in `layers/tmux/_arm.nix`). Without a tmux on PATH, or with one whose
+  protocol does not match the running server (e.g. after a NixOS upgrade with the old server still
+  up), the job fails silently (`2>/dev/null`) and the capture never times out, but any key still
+  cancels it. A PATH-less server may also leave a view-mode on the pane; press `q`/Escape to leave
+  it. Restart the tmux server after upgrading tmux.
 - Mouse events during a capture cancel it (manual check, not in the battery).
 - A tmux-resurrect restore drops all pins (new window ids); re-pin after restoring.
 - The throwaway-server harness refuses the tshmux wrapper: use `HYPRMUX_TMUX=<real tmux binary>`
