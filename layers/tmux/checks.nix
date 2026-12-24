@@ -3,6 +3,7 @@
 { config, ... }:
 let
   actions = config.flake.hyprmux.actions;
+  own = config.flake.hyprmux.lib;
 in
 {
   perSystem = { pkgs, lib, self', ... }:
@@ -26,6 +27,20 @@ in
         && arm.seconds 250 == "0.250" && arm.seconds 2000 == "2"
         && arm.seconds 5 == "0.005");
       w = pkgs.writeText;
+      # pin / jump / swap block (05-02)
+      pwant = import ./_pin-wants.nix { inherit lib; };
+      renderPin = enabled: acts: import ./_pin.nix { inherit lib own enabled; actions = acts; };
+      allOn = { nvim = true; tmux = true; kitty = true; hyprland = true; };
+      hl = k: [ { key = k; context = "global"; } ];
+      gAct = actions // {
+        pin = actions.pin // { bindings = actions.pin.bindings // { hyprland = hl "ALT, N"; }; };
+        pinJump = actions.pinJump // { bindings = actions.pinJump.bindings // { hyprland = hl "ALT, 0"; }; };
+        swap = actions.swap // { bindings = actions.swap.bindings // { hyprland = hl "ALT, S"; }; };
+      };
+      pinOwn = renderPin own.defaultLayers actions;
+      pinGuarded = renderPin allOn gAct;
+      pinOff = renderPin (own.defaultLayers // { tmux = false; }) actions;
+      pinSlow = renderPin own.defaultLayers (actions // { pin = actions.pin // { prefixMs = 1500; }; });
     in
     {
       checks.tmux-nav-render = pkgs.runCommand "tmux-nav-render"
@@ -59,7 +74,75 @@ in
         echo ok > $out
       '';
 
-      checks.tmux-focus-once = pkgs.runCommand "tmux-focus-once" { } ''
+      checks.tmux-pin-render = pkgs.runCommand "tmux-pin-render"
+        { nativeBuildInputs = [ pkgs.diffutils pkgs.gnugrep pkgs.gnused pkgs.tmux ]; } ''
+        own=${w "pin-own" pinOwn}
+        gua=${w "pin-guarded" pinGuarded}
+        # 1. literal expected block (own mode)
+        diff -u ${w "pin-want-full" pwant.full} $own
+        # 2. guarded mode
+        grep -Fxq -- ${lib.escapeShellArg pwant.guardedPin} $gua \
+          || { echo "guarded M-n line differs" >&2; exit 1; }
+        grep -Fxq -- ${lib.escapeShellArg pwant.guardedJump5} $gua \
+          || { echo "guarded M-5 line differs" >&2; exit 1; }
+        [ "$(grep -c '^set -ga update-environment HYPRLAND_INSTANCE_SIGNATURE$' $gua)" = 1 ] \
+          || { echo "update-environment line count" >&2; exit 1; }
+        [ "$(grep -c '^bind -T hyprmux-' $gua)" = 33 ] || { echo "guarded table lines != 33" >&2; exit 1; }
+        [ "$(grep -c '^bind -T hyprmux-' $own)" = 33 ] || { echo "own table lines != 33" >&2; exit 1; }
+        [ "$(grep -c "^bind -n .* if-shell -b '\[ -z" $gua)" = 12 ] \
+          || { echo "guarded entry binds != 12" >&2; exit 1; }
+        [ "$(grep -c "^bind -n .* if-shell -b '\[ -z" $own || true)" = 0 ] \
+          || { echo "own render has guarded binds" >&2; exit 1; }
+        # 3. tmux off renders nothing
+        [ ! -s ${w "pin-off" pinOff} ] || { echo "tmux off must render empty" >&2; exit 1; }
+        # 4. prefixMs override
+        slow=${w "pin-slow" pinSlow}
+        [ "$(grep -c 'run-shell -b -d 1\.500 ' $slow)" = 2 ] \
+          || { echo "prefixMs override not in expiry jobs" >&2; exit 1; }
+        [ "$(grep -c "display-message -d 1500 'pin: press slot 0-9'" $slow)" = 1 ] \
+          || { echo "prefixMs override not in pin hint" >&2; exit 1; }
+        if grep -q 'run-shell -b -d 2 ' $slow; then echo "stale -d 2 remains" >&2; exit 1; fi
+        # 5. D16 gate: only ids and #{q:client_name} reach shell text
+        unq='run-shell .*#\{(pane_current_path|client_name|window_name|session_name|pane_title)\}'
+        if grep -Eq "$unq" $own; then echo "raw format inside run-shell (use #{q:...})" >&2; exit 1; fi
+        sed 's/#{q:client_name}/"#{client_name}"/' $own > unq-ctl
+        grep -Eq "$unq" unq-ctl || { echo "gate did not fail: raw-format control" >&2; exit 1; }
+        [ "$(grep -c 'run-shell -b -d' $own)" = 2 ] || { echo "shell-string run-shell jobs != 2" >&2; exit 1; }
+        # 6. ids only
+        [ "$(grep -c "set -gF @hyprmux-pin-[0-9] '#{window_id}'" $own)" = 10 ] \
+          || { echo "pin writes are not 10 window_id sets" >&2; exit 1; }
+        # 7. positive controls
+        sed 's/hyprmux-swap2 3 /hyprmux-swap2 4 /' ${w "pin-want-full2" pwant.full} > bad-pin
+        if diff -u bad-pin $own >/dev/null; then echo "gate did not fail: pin diff" >&2; exit 1; fi
+        [ "$(grep -c ' Any ' $own)" = 3 ] || { echo "expected 3 Any lines" >&2; exit 1; }
+        [ "$(grep -v ' Any ' $own | grep -c ' Any ' || true)" = 0 ] || exit 1
+        grep -v ' Any ' $own > no-any
+        if [ "$(grep -c ' Any ' no-any || true)" = 3 ]; then echo "gate did not fail: Any" >&2; exit 1; fi
+        grep -F 'window-unlinked[77]' $own >/dev/null || { echo "hook index missing" >&2; exit 1; }
+        sed 's/window-unlinked\[77\]/window-unlinked/' $own > no-idx
+        if grep -qF 'window-unlinked[77]' no-idx; then echo "gate did not fail: hook index" >&2; exit 1; fi
+        # 8. load into a real tmux server (one parse error drops the whole file)
+        export HOME=$TMPDIR TMUX_TMPDIR=$TMPDIR
+        for f in $own $gua; do
+          tmux -L pr -f $f new-session -d -x 80 -y 24 || { echo "tmux failed to load $f" >&2; exit 1; }
+          root=$(tmux -L pr list-keys -T root)
+          [ "$(echo "$root" | grep -c ' M-[0-9] ')" = 10 ] || { echo "expected 10 M-digit binds" >&2; tmux -L pr kill-server; exit 1; }
+          [ "$(echo "$root" | grep -c ' M-n ')" = 1 ] || { echo "M-n" >&2; tmux -L pr kill-server; exit 1; }
+          [ "$(echo "$root" | grep -c ' M-s ')" = 1 ] || { echo "M-s" >&2; tmux -L pr kill-server; exit 1; }
+          for t in hyprmux-pin hyprmux-swap hyprmux-swap2; do
+            [ "$(tmux -L pr list-keys -T $t | wc -l)" = 11 ] || { echo "table $t != 11 keys" >&2; tmux -L pr kill-server; exit 1; }
+          done
+          [ "$(tmux -L pr show-hooks -g | grep -c 'window-unlinked\[77\]')" = 1 ] \
+            || { echo "hook count" >&2; tmux -L pr kill-server; exit 1; }
+          tmux -L pr source-file $f
+          [ "$(tmux -L pr show-hooks -g | grep -c 'window-unlinked\[77\]')" = 1 ] \
+            || { echo "hook duplicated on reload" >&2; tmux -L pr kill-server; exit 1; }
+          tmux -L pr kill-server
+        done
+        echo ok > $out
+      '';
+
+      checks.tmux-focus-once =pkgs.runCommand "tmux-focus-once" { } ''
         n=$(grep -c '^# Alt-h/j/k/l = pane focus' ${conf})
         [ "$n" = 1 ] || { echo "marker count $n != 1" >&2; exit 1; }
         start=$(grep -n '^# Alt-h/j/k/l = pane focus' ${conf} | cut -d: -f1)
