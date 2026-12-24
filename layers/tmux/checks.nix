@@ -103,7 +103,7 @@ in
           || { echo "prefixMs override not in pin hint" >&2; exit 1; }
         if grep -q 'run-shell -b -d 2 ' $slow; then echo "stale -d 2 remains" >&2; exit 1; fi
         # 5. D16 gate: only ids and #{q:client_name} reach shell text
-        unq='run-shell .*#\{(pane_current_path|client_name|window_name|session_name|pane_title)\}'
+        unq='run-shell .*[^#]#\{(pane_current_path|client_name|window_name|session_name|pane_title)\}'
         if grep -Eq "$unq" $own; then echo "raw format inside run-shell (use #{q:...})" >&2; exit 1; fi
         sed 's/#{q:client_name}/"#{client_name}"/' $own > unq-ctl
         grep -Eq "$unq" unq-ctl || { echo "gate did not fail: raw-format control" >&2; exit 1; }
