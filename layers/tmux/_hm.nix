@@ -60,6 +60,7 @@ let
 
   baseTmuxConf = pkgs.replaceVars ./tmux.conf {
     focusBlock = lib.removeSuffix "\n" (import ./_render.nix { inherit lib actions; });
+    pinBlock = lib.removeSuffix "\n" (import ./_pin.nix { inherit lib own enabled; actions = structuralActions; });
     navBlock = lib.removeSuffix "\n" (import ./_nav.nix { inherit lib actions; });
     pluginPath = allPlugins;
     inherit pluginLoader;

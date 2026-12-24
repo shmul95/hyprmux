@@ -159,6 +159,40 @@ in
         echo ok > $out
       '';
 
+      # Text-level duplicate-bind scan (list-keys cannot show duplicates: a second
+      # `bind` of the same key silently replaces the first). The unbound-key
+      # fallthrough to root is irrelevant here; moving the remaining template
+      # binds into the table is a later cleanup (D15).
+      checks.tmux-no-duplicate-binds = pkgs.runCommand "tmux-no-duplicate-binds"
+        { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep pkgs.coreutils ]; } ''
+        cat > scan.awk <<'AWK'
+        /^bind(-key)?[ \t]/ {
+          tbl = "prefix"; i = 2
+          while (i <= NF) {
+            if ($i == "-n") { tbl = "root"; i++ }
+            else if ($i == "-T") { tbl = $(i+1); i += 2 }
+            else if ($i == "-N") { i += 2 }
+            else if ($i ~ /^-/) { i++ }
+            else { print tbl " " $i; break }
+          }
+        }
+        AWK
+        dups() { awk -f scan.awk "$1" | sort | uniq -d; }
+        for f in ${conf} ${../../tests/fixtures/tmux-hm.conf}; do
+          d=$(dups $f)
+          [ -z "$d" ] || { echo "duplicate binds in $f: $d" >&2; exit 1; }
+        done
+        ctl() {
+          cp ${conf} ctl.conf; chmod u+w ctl.conf
+          printf '%s\n' "$1" >> ctl.conf
+          [ -n "$(dups ctl.conf)" ] || { echo "gate did not fail: $1" >&2; exit 1; }
+        }
+        ctl 'bind -n M-n new-window'
+        ctl 'bind -T copy-mode-vi v send -X begin-selection'
+        ctl 'bind-key -n M-S choose-tree'
+        echo ok > $out
+      '';
+
       checks.tmux-listkeys = pkgs.runCommand "tmux-listkeys" { nativeBuildInputs = [ pkgs.tmux ]; } ''
         export HOME=$TMPDIR TMUX_TMPDIR=$TMPDIR
         # The real conf run-shells the (dead) plugin loader; strip run-shell lines
@@ -168,6 +202,19 @@ in
         n=$( { tmux -L t list-keys -T root; tmux -L t list-keys -T copy-mode-vi; } | grep -c ' M-[hjkl] ')
         nu=$(tmux -L t list-keys -T root | grep -c ' M-[HJKL] ' || true)
         nold=$(tmux -L t list-keys -T root | grep -c 'select-window -t [0-3]' || true)
+        one() {
+          c=$(tmux -L t list-keys -T root | grep -c " $1 " || true)
+          [ "$c" = 1 ] || { echo "expected exactly one root bind for $1, got $c" >&2; tmux -L t kill-server || true; exit 1; }
+        }
+        for k in M-n M-s M-S M-q M-0 M-1 M-2 M-3 M-4 M-5 M-6 M-7 M-8 M-9; do one $k; done
+        if tmux -L t list-keys -T root | grep ' M-n ' | grep -q new-window; then echo "M-n still new-window" >&2; exit 1; fi
+        if tmux -L t list-keys -T root | grep ' M-s ' | grep -q choose-tree; then echo "M-s still choose-tree" >&2; exit 1; fi
+        tmux -L t list-keys -T root | grep ' M-S ' | grep -q 'choose-tree -s' || { echo "M-S not choose-tree -s" >&2; exit 1; }
+        [ "$(tmux -L t show-hooks -g | grep -c 'window-unlinked\[77\]')" = 1 ] || { echo "prune hook count" >&2; exit 1; }
+        [ "$(tmux -L t list-keys -T hyprmux-pin | wc -l)" = 11 ] || { echo "hyprmux-pin != 11 keys" >&2; exit 1; }
+        # D16 over the whole real conf (incl. the pin block); [^#] skips tmux-escaped ##{...} that the inner tmux expands
+        unq='run-shell .*[^#]#\{(pane_current_path|client_name|window_name|session_name|pane_title)\}'
+        if grep -Eq "$unq" ${conf}; then echo "raw format inside run-shell in the real conf" >&2; exit 1; fi
         tmux -L t kill-server || true
         # The M-[hjkl] count is case-sensitive (M-h != M-H): the new M-H/J/K/L nav
         # binds do not affect it and it stays 8.
