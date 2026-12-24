@@ -185,7 +185,10 @@ Behaviour notes:
 
 - Capture and swap state are server-global options (`@hyprmux-cap`, `@hyprmux-swap-a/b`): two
   clients capturing at the same moment share them (single-user trade-off; ids are re-validated
-  before use).
+  before use). Multi-client capture is unsupported: if a second client enters a capture, the first
+  client's timeout no-ops and it stays in its capture table until its next key (which cancels it).
+  The timeout only ever resets a client that is still in a `hyprmux-*` key table, so a stale job
+  never disturbs a prefix or other table you typed after a finished capture.
 - The expiry job calls bare `tmux` from the server environment (same PATH assumption as phase 4).
   Without it the capture never times out, but any key still cancels it.
 - Mouse events during a capture cancel it (manual check, not in the battery).
