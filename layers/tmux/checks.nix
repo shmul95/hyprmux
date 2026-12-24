@@ -142,7 +142,7 @@ in
         echo ok > $out
       '';
 
-      checks.tmux-focus-once =pkgs.runCommand "tmux-focus-once" { } ''
+      checks.tmux-focus-once = pkgs.runCommand "tmux-focus-once" { } ''
         n=$(grep -c '^# Alt-h/j/k/l = pane focus' ${conf})
         [ "$n" = 1 ] || { echo "marker count $n != 1" >&2; exit 1; }
         start=$(grep -n '^# Alt-h/j/k/l = pane focus' ${conf} | cut -d: -f1)
