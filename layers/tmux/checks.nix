@@ -115,8 +115,8 @@ in
         sed 's/hyprmux-swap2 3 /hyprmux-swap2 4 /' ${w "pin-want-full2" pwant.full} > bad-pin
         if diff -u bad-pin $own >/dev/null; then echo "gate did not fail: pin diff" >&2; exit 1; fi
         [ "$(grep -c ' Any ' $own)" = 3 ] || { echo "expected 3 Any lines" >&2; exit 1; }
-        [ "$(grep -v ' Any ' $own | grep -c ' Any ' || true)" = 0 ] || exit 1
-        grep -v ' Any ' $own > no-any
+        # control: dropping one Any line must change the count away from 3
+        sed '0,/ Any /{/ Any /d}' $own > no-any
         if [ "$(grep -c ' Any ' no-any || true)" = 3 ]; then echo "gate did not fail: Any" >&2; exit 1; fi
         grep -F 'window-unlinked[77]' $own >/dev/null || { echo "hook index missing" >&2; exit 1; }
         sed 's/window-unlinked\[77\]/window-unlinked/' $own > no-idx
