@@ -141,7 +141,7 @@ stable() {
   [ "$a" = "$b" ] && ok "$label" "$a" || fail "$label" "$a" "$b"
 }
 
-key() { timeout 10 "$TMUXBIN" -L "$L" send-keys -K -c "$CLIENT" "$1" || echo "WARN: key $1 rc=$?" >&2; sleep 0.1; }
+key() { timeout 10 "$TMUXBIN" -L "$L" send-keys -K -c "$CLIENT" "$1" || { echo "FAIL: send-keys $1 failed (rc=$?)" >&2; exit 1; }; sleep 0.1; }
 cur() { tmuxc list-clients -F '#{session_id}' | head -1; }
 curname() { tmuxc list-clients -F '#{client_session}' | head -1; }
 dp() { tmuxc display -p -t "$(cur)" "$1"; }
@@ -493,17 +493,29 @@ fresh p16 1
 c0=$(capn)
 key M-n; T0=$(date +%s.%N); c1=$(capn)
 key 3
-sleep 0.5
+sleep 1.1
 key M-s; c2=$(capn)
 if [ "$c1" = "$((c0+1))" ]; then ok P16-cap-inc1 "$c0->$c1"; else fail P16-cap-inc1 "$((c0+1))" "$c1"; fi
 if [ "$c2" = "$((c1+1))" ]; then ok P16-cap-inc2 "$c1->$c2"; else fail P16-cap-inc2 "$((c1+1))" "$c2"; fi
-# past the OLD expiry (T0+2.0) but before the new one (~T0+2.7)
-sleep "$(awk -v t0="$T0" -v now="$(date +%s.%N)" 'BEGIN { d = t0 + 2.3 - now; if (d < 0) d = 0; printf "%.2f", d }')"
+# past the OLD expiry (~T0+2.0) but before the new one (~T0+3.2): ~0.6 s margin each side (WR-05)
+sleep "$(awk -v t0="$T0" -v now="$(date +%s.%N)" 'BEGIN { d = t0 + 2.6 - now; if (d < 0) d = 0; printf "%.2f", d }')"
 expect P16-stale-cleared-nothing hyprmux-swap tbl
-sleep 1.2
+sleep 1.0
 expect P16-new-expiry root tbl
 expect P16-clean "" swapstate
 # P17 (mouse, A2) stays manual-only per VALIDATION.
+
+# ---------------------------------------------------------------- P18
+echo "== P18 stale expiry cannot reset a foreign key table (WR-01)"
+fresh p18 1
+key M-n; key 3
+expect P18-pinned-root root tbl
+tmuxc switch-client -c "$CLIENT" -T prefix
+expect P18-in-prefix prefix tbl
+sleep 2.6 # past the finished capture's expiry job
+expect P18-prefix-kept prefix tbl
+tmuxc switch-client -c "$CLIENT" -T root
+expect P18-root-again root tbl
 
 # ---------------------------------------------------------------- P15
 echo "== P15 PATH-less server (Pitfall 5, T-05-06)"
