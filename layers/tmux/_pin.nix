@@ -41,9 +41,13 @@ else
       then "bind -n " + b.key + " if-shell -b '" + guardTest envs + "' { " + body + " }"
       else "bind -n " + b.key + " " + body;
 
+    # Single-user trade-off (extends T-04-04): @hyprmux-cap is server-global, so a
+    # second client entering a capture invalidates the first one's expiry. The
+    # key-table guard (probed on 3.8: #{L:} loops clients) makes a stale job a
+    # no-op unless THIS client is still in a hyprmux-* table (WR-01).
     expiry = q:
       "run-shell -b -d " + arm.seconds prefixMs
-      + " 'tmux if -F " + q + "##{==:##{@hyprmux-cap},#{@hyprmux-cap}}" + q + " "
+      + " 'tmux if -F " + q + "##{&&:##{==:##{@hyprmux-cap},#{@hyprmux-cap}},##{m:hyprmux-*,##{L:##{?##{==:##{client_name},#{q:client_name}},##{client_key_table},}}}}" + q + " "
       + q + "switch-client -c #{q:client_name} -T root ; set -gqu @hyprmux-swap-a ; set -gqu @hyprmux-swap-b" + q
       + " 2>/dev/null'";
 

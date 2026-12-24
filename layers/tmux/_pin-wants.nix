@@ -21,8 +21,8 @@ let
   swapA = fmt "@hyprmux-swap-a" liveT;
   swapB = fmt "@hyprmux-swap-b" liveT;
 
-  expiryTop = ''run-shell -b -d 2 'tmux if -F "##{==:##{@hyprmux-cap},#{@hyprmux-cap}}" "switch-client -c #{q:client_name} -T root ; set -gqu @hyprmux-swap-a ; set -gqu @hyprmux-swap-b" 2>/dev/null${s}'';
-  expiryBr = ''run-shell -b -d 2 'tmux if -F \"##{==:##{@hyprmux-cap},#{@hyprmux-cap}}\" \"switch-client -c #{q:client_name} -T root ; set -gqu @hyprmux-swap-a ; set -gqu @hyprmux-swap-b\" 2>/dev/null${s}'';
+  expiryTop = ''run-shell -b -d 2 'tmux if -F "##{&&:##{==:##{@hyprmux-cap},#{@hyprmux-cap}},##{m:hyprmux-*,##{L:##{?##{==:##{client_name},#{q:client_name}},##{client_key_table},}}}}" "switch-client -c #{q:client_name} -T root ; set -gqu @hyprmux-swap-a ; set -gqu @hyprmux-swap-b" 2>/dev/null${s}'';
+  expiryBr = ''run-shell -b -d 2 'tmux if -F \"##{&&:##{==:##{@hyprmux-cap},#{@hyprmux-cap}},##{m:hyprmux-*,##{L:##{?##{==:##{client_name},#{q:client_name}},##{client_key_table},}}}}\" \"switch-client -c #{q:client_name} -T root ; set -gqu @hyprmux-swap-a ; set -gqu @hyprmux-swap-b\" 2>/dev/null${s}'';
 
   capSet = "set -gF @hyprmux-cap ${s}#{e|+:#{@hyprmux-cap},1}${s}";
   entryTop = tbl: hint: extra:
