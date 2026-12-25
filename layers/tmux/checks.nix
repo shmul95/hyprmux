@@ -149,9 +149,9 @@ in
         len=$(wc -l < ${block})
         sed -n "$start,$((start + len - 1))p" ${conf} | diff - ${block} \
           || { echo "block differs from renderer output" >&2; exit 1; }
-        # order: nav block start < focus block < 'bind -n M--'
+        # order: nav block start < focus block < 'bind -n M-:'
         nb=$(grep -n '^bind -n M-H if -F' ${conf} | cut -d: -f1)
-        sp=$(grep -n '^bind -n M-- split-window' ${conf} | cut -d: -f1)
+        sp=$(grep -n '^bind -n M-: command-prompt' ${conf} | cut -d: -f1)
         [ "$nb" -lt "$start" ] && [ "$((start + len - 1))" -lt "$sp" ] \
           || { echo "block out of position" >&2; exit 1; }
         n=$(grep -c '^bind -n M-[HJKL] select-window' ${conf} || true)

@@ -172,8 +172,10 @@ Reassignments:
   "new terminal window" key any more: use the phase-4 edge double-press (`Alt+L` at the last
   window twice).
 - `Alt+Shift+S` opens the session tree. `Alt+Shift+N` (new session), `Alt+Shift+X` (kill
-  session), `Alt+d`, `Alt+-`, `Alt+_`, `Alt+q`, `Alt+:` are unchanged.
+  session), `Alt+d`, `Alt+q`, `Alt+:` are unchanged.
 - `Alt+v` / `Alt+V` stay unbound (Vigil collision).
+- `Alt+-` and `Alt+_` (the old side-by-side / stacked split binds) are unbound; use the edge
+  double-press at a pane border to split.
 
 Tunables live on the `pin` action in `keys/actions.nix`: `prefixMs` (capture timeout, 2000),
 `hintMs` (1500), `cancelMs` (1000), `slots`, the hint texts and the hook index (77). The three
@@ -200,7 +202,7 @@ Behaviour notes:
 - The throwaway-server harness refuses the tshmux wrapper: use `HYPRMUX_TMUX=<real tmux binary>`
   for manual runs of `scripts/pin-runtime-tmux.sh`, `scripts/nav-runtime-tmux.sh` and
   `scripts/layer-runtime-tmux.sh` (the last one now has the same guard).
-- Cleanup (later, D15): the remaining literal template binds (`M-N`, `M-X`, `M-d`, `M--`, `M-_`,
+- Cleanup (later, D15): the remaining literal template binds (`M-N`, `M-X`, `M-d`,
   `M-q`, `M-:`, `M-S`) are to be moved into the table.
 
 The proofs are the flake checks `tmux-pin-render`, `tmux-listkeys`, `tmux-no-duplicate-binds`,
