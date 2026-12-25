@@ -4,8 +4,8 @@
 # proof is no longer byte equality but INTENDED-CHANGE equality:
 #   eval   * baseline toplevel drvPath == off drvPath (hyprmux disabled is a no-op);
 #          * the `on` tmux conf and nvim init differ from `baseline` ONLY in the intended
-#            phase-4 lines: the normalized changed-line list (scripts/diff-lines.sh) must equal
-#            the persisted expected list as a multiset (tmux: expected-diff-04-01-tmux.txt;
+#            phase-4 and phase-5 lines: the normalized changed-line list (scripts/diff-lines.sh) must equal
+#            the persisted expected list as a multiset (tmux: the union of expected-diff-*-tmux.txt of phases 4 and 5;
 #            nvim: the union of expected-diff-*-nvim.txt of this phase). Any other line fails.
 #          * self-invalidating positive control (T-04-17) on EVERY run before the verdict:
 #            a bogus line in a copy of the expected file, a bogus line in a copy of the
@@ -171,17 +171,41 @@ positive_control() {
 # smart-splits at_edge line), as a sorted multiset; sidecars must not share a line (a shared
 # line would be counted twice), so an overlap is refused loudly. Nothing is retyped here.
 expected_nvim() {
-  local f g
-  cat "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt | LC_ALL=C sort > "$S/expected-nvim.txt"
-  for f in "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt; do
-    for g in "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt; do
+  local f g ov files=()
+  shopt -s nullglob
+  files=("$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt)
+  shopt -u nullglob
+  [ "${#files[@]}" -gt 0 ] || { echo "FAIL: no expected-diff-*-nvim.txt sidecars found" >&2; exit 1; }
+  cat "${files[@]}" | LC_ALL=C sort > "$S/expected-nvim.txt"
+  for f in "${files[@]}"; do
+    for g in "${files[@]}"; do
       [ "$f" \< "$g" ] || continue
-      if comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g") | grep -q .; then
-        echo "FAIL: nvim expected sidecars overlap: $f / $g" >&2; exit 1
-      fi
+      # captured output, not `comm | grep -q` (SIGPIPE + pipefail could hide an overlap)
+      ov=$(comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g"))
+      [ -z "$ov" ] || { echo "FAIL: nvim expected sidecars overlap: $f / $g" >&2; exit 1; }
     done
   done
   echo "$S/expected-nvim.txt"
+}
+
+# expected list for tmux = UNION of all expected-diff-*-tmux.txt sidecars (phase 4 nav/focus lines,
+# phase 5 pin/swap lines), same multiset + pairwise-overlap guard as expected_nvim.
+expected_tmux() {
+  local f g ov files=()
+  shopt -s nullglob
+  files=("$HYPRMUX"/tests/fixtures/expected-diff-*-tmux.txt)
+  shopt -u nullglob
+  [ "${#files[@]}" -gt 0 ] || { echo "FAIL: no expected-diff-*-tmux.txt sidecars found" >&2; exit 1; }
+  cat "${files[@]}" | LC_ALL=C sort > "$S/expected-tmux.txt"
+  for f in "${files[@]}"; do
+    for g in "${files[@]}"; do
+      [ "$f" \< "$g" ] || continue
+      # captured output, not `comm | grep -q` (SIGPIPE + pipefail could hide an overlap)
+      ov=$(comm -12 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$g"))
+      [ -z "$ov" ] || { echo "FAIL: tmux expected sidecars overlap: $f / $g" >&2; exit 1; }
+    done
+  done
+  echo "$S/expected-tmux.txt"
 }
 
 # compare <family> <baselineAttr> <onAttr> <expectedFile>: build both files, normalize,
@@ -201,7 +225,7 @@ compare() {
     echo "FAIL: $fam hosts diff has lines outside the expected list (or lacks expected lines) - a finding, not to be whitelisted" >&2
     exit 1
   fi
-  echo "OK: $fam hosts diff == expected phase-4 lines ($exp)"
+  echo "OK: $fam hosts diff == expected phase-4/5 lines ($exp)"
 }
 
 case "$MODE" in
@@ -216,9 +240,9 @@ case "$MODE" in
       OV=$(nix eval --raw "$F#probe.on$k")
       echo "$k baseline outPath: $BV"; echo "$k on outPath:       $OV (informational; differs since phase 4)"
     done
-    EXPTMUX="$HYPRMUX/tests/fixtures/expected-diff-04-01-tmux.txt"
+    EXPTMUX=$(expected_tmux)
     EXPNVIM=$(expected_nvim)
-    echo "tmux expected: $EXPTMUX ($(wc -l < "$EXPTMUX") lines)"
+    echo "tmux expected: union of expected-diff-*-tmux.txt ($(wc -l < "$EXPTMUX") lines)"
     echo "nvim expected: union of $(ls "$HYPRMUX"/tests/fixtures/expected-diff-*-nvim.txt | xargs -n1 basename | tr '\n' ' ') ($(wc -l < "$EXPNVIM") lines)"
     compare tmux baselineTmuxFile onTmuxFile "$EXPTMUX"
     compare nvim baselineNvimInit onNvimInit "$EXPNVIM"

@@ -75,7 +75,7 @@
         };
         tmux-conf-equals-default = t (confPath def) (confPath head);
         nvim-equals-default = t (nvimPath def) (nvimPath head);
-        fixture-owned-by-tmux = t { fixtureCreate = "tmux"; } (ownershipOf headFx);
+        fixture-owned-by-tmux = t { fixtureCreate = "tmux"; pin = "tmux"; pinJump = "tmux"; swap = "tmux"; } (ownershipOf headFx);
         sheet-has-no-disabled-rows = t { hyprland = false; kitty = false; tmux = true; } {
           hyprland = lib.hasInfix "| hyprland |" sheet;
           kitty = lib.hasInfix "| kitty |" sheet;

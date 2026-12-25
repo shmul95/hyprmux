@@ -1,10 +1,12 @@
 # Pure renderer: structural table actions with tmux bindings -> tmux config
 # text, by ownership. Returns "" when no structural action produces a tmux bind
 # (always the case for the real default table). Non-structural actions (focus)
-# keep their own renderer (_render.nix).
+# keep their own renderer (_render.nix). Actions carrying a `renderer` attribute
+# (pin, pinJump, swap -> layers/tmux/_pin.nix) are skipped here, so the default
+# render stays the empty string.
 { lib, own, enabled, actions }:
 let
-  structural = lib.filterAttrs (_: a: (a.class or "static") == "structural") actions;
+  structural = lib.filterAttrs (_: a: (a.class or "static") == "structural" && !(a ? renderer)) actions;
   binds = lib.filter (b: b.layer == "tmux")
     (own.activeBindings enabled structural);
   tbl = ctx: if ctx == "root" then "-n" else "-T ${ctx}";

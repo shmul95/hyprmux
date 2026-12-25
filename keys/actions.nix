@@ -3,6 +3,26 @@ let
   # Edge-arming constants (D10): arm expiry and hint display time, in ms.
   armMs = 1000;
   hintMs = 1500;
+  # capture timeout in ms for pin/swap slot keys (tunable, D1/D7)
+  prefixMs = 2000;
+  # hint time in ms for "cancelled" (D4)
+  cancelMs = 1000;
+  slots = map toString (lib.range 0 9);
+  # fixed index of the window-unlinked prune hook: set-hook -g
+  # 'window-unlinked[77]' is idempotent across config reloads (set-hook -ag
+  # would append a duplicate each reload)
+  pinHookIndex = 77;
+  pinHints = {
+    pin = "pin: press slot 0-9";
+    pinnedPrefix = "pinned to ";
+    emptyPrefix = "pin: slot ";
+    emptySuffix = " is empty";
+    swap = "swap: press two slots";
+    swapSecond = "swap: press second slot";
+    swapped = "swapped";
+    swapFail = "swap: need two different pinned slots";
+    cancelled = "cancelled";
+  };
   pcp = "-c '#{pane_current_path}'";
   dirs = [
     { key = "h"; dir = "left";  tmuxEdge = "pane_at_left";   tmuxSel = "L"; nvimKey = "<A-h>";
@@ -89,9 +109,10 @@ in
 
   # Alt+v / Alt+V (editor pane / editor window creation) are NOT bound: the
   # user withdrew the keys on 2026-12-20 because they collide with Vigil
-  # (04-CONTEXT D11, CREATE-03, deferred to v2). The table has no structural
-  # action until Phase 5 pins need one; the structural renderers stay in place
-  # and render "" / { } for the real default table.
+  # (04-CONTEXT D11, CREATE-03, deferred to v2). Structural actions now exist
+  # (pin, pinJump, swap, 05-01); the nvim structural renderer renders { } for
+  # them (no nvim bindings) and the tmux structural renderer skips actions that
+  # carry their own renderer attribute.
   flake.hyprmux.actions.kittyStrip = {
     class = "static";
     clearAll = true;
@@ -100,5 +121,38 @@ in
       { key = copy; context = "kitty"; }
       { key = paste; context = "kitty"; }
     ];
+  };
+
+  # Pins are server-global tmux user options `@hyprmux-pin-<slot>` holding
+  # `#{window_id}` (D2). Structural so Phase 6 can take ownership (tmux binds
+  # then become guarded by the existing mechanism); `optionalOwner` because the
+  # nvim fallback is v2 (NVIM-01), so an nvim-only config legitimately has no
+  # owner. Shared data lives ONLY on `pin` (single source for the renderer).
+  flake.hyprmux.actions.pin = {
+    class = "structural";
+    level = "slot";
+    optionalOwner = true;
+    renderer = "pin";
+    inherit prefixMs cancelMs slots hintMs;
+    hookIndex = pinHookIndex;
+    hints = pinHints;
+    bindings.tmux = [ { key = "M-n"; context = "root"; } ];
+  };
+
+  flake.hyprmux.actions.pinJump = {
+    class = "structural";
+    level = "slot";
+    optionalOwner = true;
+    renderer = "pin";
+    inherit slots;
+    bindings.tmux = map (s: { key = "M-${s}"; context = "root"; }) slots;
+  };
+
+  flake.hyprmux.actions.swap = {
+    class = "structural";
+    level = "slot";
+    optionalOwner = true;
+    renderer = "pin";
+    bindings.tmux = [ { key = "M-s"; context = "root"; } ];
   };
 }

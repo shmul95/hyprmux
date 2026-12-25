@@ -52,6 +52,17 @@
         toString (import ./_standalone.nix (stdArgs // { actions = real; })).passthru.conf
         == toString self'.packages.tmux.passthru.conf;
 
+      # Home-Manager-rendered conf (same shape as layers/golden-checks.nix hmConfig):
+      # lets the pin battery run against the HM path inside the sandbox (D13).
+      hmPinConf = (inputs.home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        modules = [
+          { programs.hyprmux = { enable = true; }; }
+          self.homeManagerModules.default
+          { home = { username = "u"; homeDirectory = "/home/u"; stateVersion = "24.11"; }; }
+        ];
+      }).config.home.file.".tmux.conf".source;
+
       w = pkgs.writeText;
     in
     {
@@ -113,6 +124,30 @@
           set -eu
           TERM=xterm bash ${../../scripts/nav-runtime-tmux.sh} \
             ${self'.packages.tmux.passthru.conf} ${self'.packages.nvim}/bin/nvim
+          echo ok > $out
+        '';
+
+        # 05-05: the phase-5 pin / jump / swap battery (scripts/pin-runtime-tmux.sh):
+        # pin-runtime-tmux runs it on the standalone conf, pin-runtime-tmux-hm on the
+        # Home-Manager-rendered conf. The RAW conf is passed (the script strips the
+        # plugin run-shell loader lines itself). No nvim: P9 uses a flagged pane.
+        pin-runtime-tmux = pkgs.runCommand "pin-runtime-tmux"
+          {
+            nativeBuildInputs = [ pkgs.tmux pkgs.util-linux pkgs.python3 ];
+            TERMINFO_DIRS = "${pkgs.ncurses}/share/terminfo";
+          } ''
+          set -eu
+          TERM=xterm bash ${../../scripts/pin-runtime-tmux.sh} ${self'.packages.tmux.passthru.conf}
+          echo ok > $out
+        '';
+
+        pin-runtime-tmux-hm = pkgs.runCommand "pin-runtime-tmux-hm"
+          {
+            nativeBuildInputs = [ pkgs.tmux pkgs.util-linux pkgs.python3 ];
+            TERMINFO_DIRS = "${pkgs.ncurses}/share/terminfo";
+          } ''
+          set -eu
+          TERM=xterm bash ${../../scripts/pin-runtime-tmux.sh} ${hmPinConf}
           echo ok > $out
         '';
       };

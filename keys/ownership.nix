@@ -87,7 +87,8 @@
 
       unowned = enabled: actions:
         lib.filter
-          (n: classOf actions.${n} == "structural" && ownerOf enabled actions.${n} == null)
+          (n: classOf actions.${n} == "structural" && ownerOf enabled actions.${n} == null
+            && !(actions.${n}.optionalOwner or false))
           (builtins.attrNames actions);
     in
     {

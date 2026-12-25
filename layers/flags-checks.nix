@@ -53,6 +53,8 @@
       clashOn = hm { } (withFx fx.clash);
       clashOff = hm { layers.tmux.enable = false; } (withFx fx.clash);
       realHypr = hm { layers.hyprland.enable = true; } (withFx { });
+      optFx = { fixtureOptional = { class = "structural"; level = "window"; optionalOwner = true; bindings.nvim = [ { key = "<A-F7>"; context = "n"; } ]; cmd.nvim = "echo"; }; };
+      fxOptNone = hm { layers.tmux.enable = false; layers.nvim.enable = false; } (withFx optFx);
 
       isConflict = m: lib.hasPrefix "hyprmux: key conflict" m;
 
@@ -79,6 +81,12 @@
           kb = kOff.programs.kitty.keybindings;
           clearAll = kOff.programs.kitty.settings ? clear_all_shortcuts;
         };
+        tmux-off-no-pin-rows = t { pin = false; pinJump = false; swap = false; } {
+          pin = lib.hasInfix "| pin |" noTmuxNew.programs.hyprmux.cheatsheet;
+          pinJump = lib.hasInfix "| pinJump |" noTmuxNew.programs.hyprmux.cheatsheet;
+          swap = lib.hasInfix "| swap |" noTmuxNew.programs.hyprmux.cheatsheet;
+        };
+        tmux-on-has-pin-rows = t true (lib.hasInfix "| pin |" def.programs.hyprmux.cheatsheet);
       };
 
       noopPairs = {
@@ -91,20 +99,21 @@
         no-failing-hyprland = t [ ] (failing hypr);
       };
 
-      # Real default table: no structural action (the Alt+v / Alt+V editor keys
-      # are withdrawn, 04-05 / D11), so the real table adds no ownership entry.
+      # Real default table: pin, pinJump, swap are tmux-owned (optionalOwner, 05-01).
       flipPairs = {
-        tmux-owner = t { fixtureCreate = "tmux"; } (own fxDef);
-        hyprland-owner = t { fixtureCreate = "hyprland"; } (own fxHypr);
-        nvim-owner = t { fixtureCreate = "nvim"; } (own fxNoTmux);
-        nvim-owner-hyprland-only = t { fixtureCreate = "hyprland"; } (own fxNoTmuxHypr);
-        none-owner = t { fixtureCreate = null; } (own fxNone);
-        real-empty = t { } (own def);
+        tmux-owner = t { fixtureCreate = "tmux"; pin = "tmux"; pinJump = "tmux"; swap = "tmux"; } (own fxDef);
+        hyprland-owner = t { fixtureCreate = "hyprland"; pin = "tmux"; pinJump = "tmux"; swap = "tmux"; } (own fxHypr);
+        nvim-owner = t { fixtureCreate = "nvim"; pin = null; pinJump = null; swap = null; } (own fxNoTmux);
+        nvim-owner-hyprland-only = t { fixtureCreate = "hyprland"; pin = null; pinJump = null; swap = null; } (own fxNoTmuxHypr);
+        none-owner = t { fixtureCreate = null; pin = null; pinJump = null; swap = null; } (own fxNone);
+        real-empty = t { pin = "tmux"; pinJump = "tmux"; swap = "tmux"; } (own def);
       };
 
       assertPairs = {
         unowned-fails = t [ "hyprmux: structural action 'fixtureCreate' has no enabled owning layer" ] (failing fxNone);
         owned-ok = t [ ] (failing fxDef);
+        unowned-optional-ok = t [ ] (failing fxOptNone);
+        tmux-off-no-failing = t [ ] (failing noTmuxNew);
         clash-fails = t [ "hyprmux: key conflict in layer 'tmux', context 'root', key 'M-F8': actions 'clashA' and 'clashB'" ]
           (failing clashOn);
         clash-tmux-off-no-conflict = t [ ] (lib.filter isConflict (failing clashOff));

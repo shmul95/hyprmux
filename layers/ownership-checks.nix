@@ -32,7 +32,7 @@
         + lib.concatStringsSep " " (map (l: "${l}=${modeStr e a l}") [ "nvim" "tmux" "hyprland" "kitty" ]);
       matrixGot = lib.listToAttrs (lib.concatMap
         (s: map (an: lib.nameValuePair "${s}.${an}" (row sets.${s} all.${an}))
-          [ "fixtureCreate" "fixtureNav" "focus" "kittyStrip" ])
+          [ "fixtureCreate" "fixtureNav" "focus" "kittyStrip" "pin" "pinJump" "swap" ])
         (builtins.attrNames sets));
 
       matrixWant = {
@@ -52,6 +52,18 @@
         "B.kittyStrip" = "owner= nvim=none tmux=none hyprland=none kitty=own";
         "C.kittyStrip" = "owner= nvim=none tmux=none hyprland=none kitty=none";
         "D.kittyStrip" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "A.pin" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "B.pin" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "C.pin" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "D.pin" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "A.pinJump" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "B.pinJump" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "C.pinJump" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "D.pinJump" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "A.swap" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "B.swap" = "owner=tmux nvim=none tmux=own hyprland=none kitty=none";
+        "C.swap" = "owner= nvim=none tmux=none hyprland=none kitty=none";
+        "D.swap" = "owner= nvim=none tmux=none hyprland=none kitty=none";
       };
 
       # default table shape
@@ -68,11 +80,12 @@
         structural = lib.filter (n: (real.${n}.class or "static") == "structural") (builtins.attrNames real);
       };
       # default table shape: focus (8 nvim + 8 tmux) + windowNav (4 nvim + 2
-      # tmux) + sessionNav (2 tmux) + kittyStrip (2 kitty); no structural
-      # action (the Alt+v / Alt+V editor keys are withdrawn, 04-05 / D11).
+      # tmux) + sessionNav (2 tmux) + kittyStrip (2 kitty) + pin (1 tmux) +
+      # pinJump (10 tmux) + swap (1 tmux); structural actions pin, pinJump, swap
+      # (optionalOwner, 05-01).
       shapeWant = {
-        nvim = 12; tmux = 12; kitty = 2; hyprland = 0; total = 26;
-        conflicts = 0; unowned = [ ]; structural = [ ];
+        nvim = 12; tmux = 24; kitty = 2; hyprland = 0; total = 38;
+        conflicts = 0; unowned = [ ]; structural = [ "pin" "pinJump" "swap" ];
       };
 
       # conflicts

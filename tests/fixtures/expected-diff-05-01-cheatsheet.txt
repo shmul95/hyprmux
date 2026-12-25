@@ -1,0 +1,12 @@
++| pin | slot | structural | tmux | tmux | root | M-n | own |
++| pinJump | slot | structural | tmux | tmux | root | M-0 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-1 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-2 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-3 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-4 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-5 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-6 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-7 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-8 | own |
++| pinJump | slot | structural | tmux | tmux | root | M-9 | own |
++| swap | slot | structural | tmux | tmux | root | M-s | own |

@@ -12,6 +12,9 @@ is self-contained; all gates run from fixtures. **hosts was NOT modified**: swit
 over and archiving the old repos is a manual, post-UAT step described in `MIGRATION-CHECKLIST.md`
 (written, NOT EXECUTED).
 
+Phase 5 (pins and swap) is delivered: window pins `Alt+n` / `Alt+0..9`, swap `Alt+s`, session tree
+on `Alt+Shift+S` (see "Pins and swap (Phase 5)").
+
 ## Layout
 
 - `keys/` : the keymap table (`actions.nix`) and level ownership (`ownership.nix`).
@@ -123,12 +126,89 @@ Behaviour notes:
   3.8 loads every `-f` file, so a throwaway server started through it also loads the live conf
   (plugin loaders, Vigil binds). `scripts/nav-runtime-tmux.sh` refuses wrapper scripts: pass
   `HYPRMUX_TMUX=<real tmux binary>` for a manual run. `scripts/layer-runtime-tmux.sh` has the
-  same exposure (deferred).
+  same guard since phase 5.
 
 The proofs are the `nav-runtime-tmux` / `tmux-structural-runtime` / `nvim-structural-runtime`
 flake checks (throwaway `tmux -L` servers driven like a user: pty client, `send-keys -K`),
 the golden fixtures with their `tests/fixtures/expected-diff-*.txt` sidecars (the exact line
 lists phase 4 changed), and the hosts proof below.
+
+## Pins and swap (Phase 5)
+
+Numbered slots for windows, plus an exchange of two pinned windows. The tmux layer owns these
+by default.
+
+| Keys | tmux | nvim |
+|---|---|---|
+| `Alt+n` then `0-9` | pin the current window to that slot | - |
+| `Alt+0` .. `Alt+9` | jump to the slot's window (any window or session; the client switches) | - |
+| `Alt+s` then two slot keys | exchange the places of the two pinned windows (same or different sessions) | - |
+| `Alt+Shift+S` | session tree (moved from `Alt+s`) | - |
+
+The nvim column is `-`: an nvim-without-tmux fallback is NVIM-01 (v2).
+
+Semantics: the pin unit is the tmux WINDOW. A multi-pane window is pinned as a whole, jumped to
+on its active pane and swapped with all its panes. Slots live in server-global user options
+`@hyprmux-pin-<slot>` holding the window id (unique per server, follows renames and moves).
+One window per slot; a window may hold several slots; pinning a taken slot replaces it. Jumping
+to an empty or dead slot shows "pin: slot N is empty" and moves nothing. Swap needs two
+different live pinned slots, else a hint and no change. Swap uses `swap-window` WITHOUT `-d`:
+each session keeps its current index, so if you are looking at one of the two swapped windows
+you now see the other one at that position (pins keep following the window ids).
+
+Capture: after `Alt+n` / `Alt+s` a short key table is active (hint shown, `prefixMs` = 2000 ms).
+Escape, any non-slot key (including root keys such as `Alt+h`) or the timeout cancels it and the
+key is swallowed (nothing reaches the shell or nvim). After the last slot key nothing stays armed.
+
+Closed targets: killing a pinned window, closing its last pane or killing its session clears the
+slot automatically through one indexed hook `window-unlinked[77]` (idempotent on config reload)
+plus a prune at the start of pin/swap. Moving a window to another session keeps its pin. Known
+limit: after a tmux-resurrect / continuum restore every window id changes, so all pins read as
+dead and are dropped.
+
+Reassignments:
+
+- `Alt+n` (new window) is now pin and `Alt+s` (session tree) is now swap. There is no explicit
+  "new terminal window" key any more: use the phase-4 edge double-press (`Alt+L` at the last
+  window twice).
+- `Alt+Shift+S` opens the session tree. `Alt+Shift+N` (new session), `Alt+Shift+X` (kill
+  session), `Alt+d`, `Alt+q`, `Alt+:` are unchanged.
+- `Alt+v` / `Alt+V` stay unbound (Vigil collision).
+- `Alt+-` and `Alt+_` (the old side-by-side / stacked split binds) are unbound; use the edge
+  double-press at a pane border to split.
+
+Tunables live on the `pin` action in `keys/actions.nix`: `prefixMs` (capture timeout, 2000),
+`hintMs` (1500), `cancelMs` (1000), `slots`, the hint texts and the hook index (77). The three
+actions are `class = "structural"` with `optionalOwner = true`, so tmux owns them by default and
+a config without a tmux layer builds with no pin rows; when Phase 6 enables Hyprland the tmux
+binds become guarded automatically.
+
+Behaviour notes:
+
+- Capture and swap state are server-global options (`@hyprmux-cap`, `@hyprmux-swap-a/b`): two
+  clients capturing at the same moment share them (single-user trade-off; ids are re-validated
+  before use). Multi-client capture is unsupported: if a second client enters a capture, the first
+  client's timeout no-ops and it stays in its capture table until its next key (which cancels it).
+  The timeout only ever resets a client that is still in a `hyprmux-*` key table, so a stale job
+  never disturbs a prefix or other table you typed after a finished capture.
+- The expiry job calls bare `tmux` from the server environment (same PATH assumption as phase 4,
+  shared with the arm job in `layers/tmux/_arm.nix`). Without a tmux on PATH, or with one whose
+  protocol does not match the running server (e.g. after a NixOS upgrade with the old server still
+  up), the job fails silently (`2>/dev/null`) and the capture never times out, but any key still
+  cancels it. A PATH-less server may also leave a view-mode on the pane; press `q`/Escape to leave
+  it. Restart the tmux server after upgrading tmux.
+- Mouse events during a capture cancel it (manual check, not in the battery).
+- A tmux-resurrect restore drops all pins (new window ids); re-pin after restoring.
+- The throwaway-server harness refuses the tshmux wrapper: use `HYPRMUX_TMUX=<real tmux binary>`
+  for manual runs of `scripts/pin-runtime-tmux.sh`, `scripts/nav-runtime-tmux.sh` and
+  `scripts/layer-runtime-tmux.sh` (the last one now has the same guard).
+- Cleanup (later, D15): the remaining literal template binds (`M-N`, `M-X`, `M-d`,
+  `M-q`, `M-:`, `M-S`) are to be moved into the table.
+
+The proofs are the flake checks `tmux-pin-render`, `tmux-listkeys`, `tmux-no-duplicate-binds`,
+`pin-runtime-tmux` and `pin-runtime-tmux-hm`, the golden sidecars
+`tests/fixtures/expected-diff-05-*-{tmux,cheatsheet}.txt`, and the hosts proof (which covers the
+phase-5 lines).
 
 ## Options and the extraConfig bridge
 

@@ -25,6 +25,23 @@ case "$MODE" in
   *) echo "$0: mode must be 'own' or 'guarded'" >&2; exit 64 ;;
 esac
 
+# Resolve explicitly (04-REVIEW WR-04) and refuse wrapper scripts such as
+# tshmux (`exec tmux -f <live conf> "$@"`): tmux loads EVERY -f file, so the
+# throwaway server would also load the user's live conf. Same guard as
+# nav-runtime-tmux.sh; the Nix check has pkgs.tmux on PATH and is unaffected.
+if [ -n "${HYPRMUX_TMUX:-}" ]; then
+  TMUXBIN=$HYPRMUX_TMUX
+  [ -f "$TMUXBIN" ] && [ -x "$TMUXBIN" ] \
+    || { echo "HYPRMUX_TMUX='$TMUXBIN' is not an executable file" >&2; exit 64; }
+else
+  TMUXBIN=$(command -v tmux) \
+    || { echo "no tmux on PATH; set HYPRMUX_TMUX=<real tmux binary>" >&2; exit 64; }
+fi
+if [ "$(head -c 2 "$TMUXBIN" 2>/dev/null)" = '#!' ]; then
+  echo "FAIL: '$TMUXBIN' is a wrapper script; set HYPRMUX_TMUX to the real tmux binary" >&2
+  exit 64
+fi
+
 MARKER=/tmp/hyprmux-fixture-marker
 VAR=HYPRLAND_INSTANCE_SIGNATURE
 L="hm-$$-$(date +%s)"
@@ -36,30 +53,30 @@ rm -f "$MARKER"
 CLIENT_PID=""
 cleanup() {
   if [ -n "$CLIENT_PID" ]; then kill "$CLIENT_PID" 2>/dev/null || true; fi
-  env -u TMUX tmux -L "$L" kill-server 2>/dev/null || true
+  env -u TMUX "$TMUXBIN" -L "$L" kill-server 2>/dev/null || true
   rm -rf "$TD"
 }
 trap cleanup EXIT
 
-tmuxc() { env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L "$L" "$@"; }
+tmuxc() { env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE "$TMUXBIN" -L "$L" "$@"; }
 
-env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L "$L" -f "$CONF" \
+env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE "$TMUXBIN" -L "$L" -f "$CONF" \
   new-session -d -s t -x 80 -y 24
 
 # pty client: util-linux script; python3 -I pty.fork helper when missing.
 if command -v script >/dev/null 2>&1; then
-  script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE tmux -L $L attach -t t" \
+  script -qfc "env -u TMUX -u HYPRLAND_INSTANCE_SIGNATURE $TMUXBIN -L $L attach -t t" \
     /dev/null </dev/null >/dev/null 2>&1 &
   CLIENT_PID=$!
 else
-  python3 -I - "$L" <<'PY' &
+  python3 -I - "$L" "$TMUXBIN" <<'PY' &
 import os, pty, sys
 
 pid, fd = pty.fork()
 if pid == 0:
     for k in ("TMUX", "HYPRLAND_INSTANCE_SIGNATURE"):
         os.environ.pop(k, None)
-    os.execvp("tmux", ["tmux", "-L", sys.argv[1], "attach", "-t", "t"])
+    os.execv(sys.argv[2], [sys.argv[2], "-L", sys.argv[1], "attach", "-t", "t"])
 try:
     while True:
         if not os.read(fd, 1024):

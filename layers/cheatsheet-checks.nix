@@ -21,8 +21,9 @@
       fxSheet = own.cheatsheet base all;
       fxHyprSheet = own.cheatsheet hypr all;
       fxNoNvimSheet = own.cheatsheet noNvim all;
+      noTmuxSheet = own.cheatsheet (base // { tmux = false; }) real;
 
-      # Literal expectation: header block + all 26 default rows (8 nvim + 8 tmux focus + 4+2 windowNav + 2 sessionNav + 2 kitty; no structural action - the Alt+v / Alt+V editor keys are withdrawn, 04-05 / D11).
+      # Literal expectation: header block + all 38 default rows (8 nvim + 8 tmux focus + 4+2 windowNav + 2 sessionNav + 2 kitty + pin 1 + pinJump 10 + swap 1 tmux rows).
       wantDefault = ''
         # hyprmux cheat-sheet
 
@@ -48,8 +49,20 @@
         | focus | pane | nav | chain | tmux | copy-mode-vi | M-l | own |
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+c | own |
         | kittyStrip | - | static | - | kitty | kitty | ctrl+shift+v | own |
+        | pin | slot | structural | tmux | tmux | root | M-n | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-0 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-1 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-2 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-3 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-4 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-5 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-6 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-7 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-8 | own |
+        | pinJump | slot | structural | tmux | tmux | root | M-9 | own |
         | sessionNav | session | nav | chain | tmux | root | M-J | own |
         | sessionNav | session | nav | chain | tmux | root | M-K | own |
+        | swap | slot | structural | tmux | tmux | root | M-s | own |
         | windowNav | window | nav | chain | nvim | n | <A-H> | own |
         | windowNav | window | nav | chain | nvim | i | <A-H> | own |
         | windowNav | window | nav | chain | nvim | n | <A-L> | own |
@@ -79,7 +92,7 @@
     {
       checks = lib.optionalAttrs (system == "x86_64-linux") {
         cheatsheet-render = pkgs.runCommand "cheatsheet-render" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
-          # full literal default sheet (header, enabled line, separator, 26 rows, final newline)
+          # full literal default sheet (header, enabled line, separator, 38 rows, final newline)
           diff -u ${w "cheatsheet-default-want.md" wantDefault} ${w "cheatsheet-default-got.md" defSheet}
 
           # hyprland on, real table: rows identical, only the Enabled line differs
@@ -104,6 +117,20 @@
           if grep -Fq '| nvim |' ${w "fnn.md" fxNoNvimSheet}; then
             echo "nvim rows present with nvim disabled" >&2; exit 1
           fi
+
+          # no duplicate (layer, context, key): Layer=$6 Context=$7 Key=$8 of the pipe-split row
+          dup() { grep '^| ' "$1" | grep -v '^| Action' | grep -v '^|--' | awk -F'|' '{gsub(/ /,""); print $6" "$7" "$8}' | sort | uniq -d; }
+          [ -z "$(dup ${w "def.md" defSheet})" ] || { echo "duplicate (layer, context, key) in default sheet" >&2; exit 1; }
+          # positive control: a copied M-n row must be detected
+          { cat ${w "def.md" defSheet}; echo '| pin | slot | structural | tmux | tmux | root | M-n | own |'; } > dupmut.md
+          [ -n "$(dup dupmut.md)" ] || { echo "duplicate gate did not fire" >&2; exit 1; }
+
+          # tmux off: no pin rows
+          for a in pin pinJump swap; do
+            if grep -Fq "| $a |" ${w "nt.md" noTmuxSheet}; then
+              echo "$a row present with tmux disabled" >&2; exit 1
+            fi
+          done
           echo ok > $out
         '';
 
